@@ -70,6 +70,13 @@ class NpcValidatorTest {
   }
 
   @Test
+  void namespacedOwnerTagsAreAccepted() {
+    // LoveClaims marks its NPCs "loveclaims:role"; the colon used to fail validation.option and the NPC was not created.
+    assertTrue(NpcValidator.validOption("tag.loveclaims:role", "anchor_upgrader"));
+    assertFalse(NpcValidator.validOption("tag.Bad Key", "x"));
+  }
+
+  @Test
   void refusesUnknownSettingsAndUnsafeNumbers() {
     assertFalse(NpcValidator.validOption("speed", "NaN"));
     assertFalse(NpcValidator.validOption("scale", "999999"));
