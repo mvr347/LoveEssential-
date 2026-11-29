@@ -50,7 +50,7 @@ public final class NpcValidator {
   }
 
   /** Owner marks set through the provider contract: {@code tag.<key>}, any plugin may add its own. */
-  public static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile("tag\\.[a-z0-9_.-]{1,48}");
+  public static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile("tag\\.[a-z0-9_.:-]{1,48}");
 
   public static boolean knownOption(String k) {
     return TAG.matcher(k).matches()
