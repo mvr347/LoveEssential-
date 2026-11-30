@@ -1096,11 +1096,32 @@ public final class NpcService implements Listener, AutoCloseable {
     if (n.flag("pause-on-interact", true)) instance.pauseUntil = tick + 200;
     Bukkit.getPluginManager().callEvent(event);
     if (event.isCancelled()) return;
+    perform(p, n, e);
+  }
+
+  /**
+   * What an NPC does once its click is accepted: sound, statistic, then the hooks of other plugins and finally its own
+   * dialog or actions. Also run for a click replayed by the dialog window of LoveContracts (2026-11-30): a button
+   * "the NPC's own occupation" must start the NPC's configured actions, which no NpcClickEvent listener runs.
+   */
+  public void replay(Player p, String id) {
+    var n = definitions.get(id);
+    if (n == null) return;
+    var instance =
+        live.values().stream()
+            .filter(l -> !l.preview && l.id.equals(id))
+            .filter(l -> l.viewer == null || l.viewer.equals(p.getUniqueId()))
+            .findFirst()
+            .orElse(null);
+    perform(p, n, instance == null ? null : instance.entity);
+  }
+
+  private void perform(Player p, NpcDefinition n, Entity e) {
     String soundName = n.option("interaction-sound", "");
     if (!soundName.isBlank()) {
       try {
         p.playSound(
-            e.getLocation(),
+            e != null ? e.getLocation() : p.getLocation(),
             Sound.valueOf(soundName.toUpperCase(Locale.ROOT)),
             (float) n.number("interaction-volume", 1),
             (float) n.number("interaction-pitch", 1));
