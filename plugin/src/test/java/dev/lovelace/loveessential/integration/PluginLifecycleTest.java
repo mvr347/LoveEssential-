@@ -81,7 +81,7 @@ class PluginLifecycleTest {
         legacy,
         java.nio.file.Files.readString(directory.resolve("modules/afk.yml.pre-folders.bak")));
     assertFalse(java.nio.file.Files.exists(directory.resolve("modules/afk.yml")));
-    assertEquals("<gray>Назад", plugin.getConfig().getString("afk.gui.menus.example.title"));
+    assertEquals("<yellow>Назад", plugin.getConfig().getString("afk.gui.menus.example.title"));
     var gui =
         org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
             directory.resolve("modules/profile/gui.yml").toFile());

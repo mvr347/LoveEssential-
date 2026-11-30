@@ -453,7 +453,7 @@ messages:
     denied: <red>Эта команда не разрешена для NPC. Добавьте её имя без / в actions.allowed-player-commands файла modules/npc/npc.yml. Команда не добавлена; можно повторить ввод или отменить.
   lang-version: 2
   common:
-    back: <gray>Назад
+    back: <yellow>Назад
     next: <green>Далее
     save-draft: <yellow>Сохранить черновик
     discard: <red>Удалить черновик
