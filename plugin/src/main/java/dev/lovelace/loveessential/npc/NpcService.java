@@ -47,6 +47,20 @@ public final class NpcService implements Listener, AutoCloseable {
 
   /** Lets an integration veto a spawn (schedules, provider contract); true allows it. */
   private volatile Predicate<NpcDefinition> spawnGate = n -> true;
+  /** Told when an NPC changed its place (see {@link NpcPlaces}): the provider moves the hologram with it. */
+  private volatile Consumer<String> relocated = id -> {};
+
+  public void relocated(Consumer<String> listener) {
+    relocated = Objects.requireNonNull(listener);
+  }
+
+  /** Where the NPC stands now: its active place, or its spawn point. */
+  public Position placeOf(String id) {
+    var n = definitions.get(id);
+    if (n == null) return null;
+    var slot = slot(n);
+    return slot != null ? slot.at() : n.spawn();
+  }
 
   public void spawnGate(Predicate<NpcDefinition> gate) {
     spawnGate = Objects.requireNonNull(gate);
@@ -856,6 +870,7 @@ public final class NpcService implements Listener, AutoCloseable {
     l.wait = 0;
     l.finished = false;
     l.movementGeneration++;
+    relocated.accept(n.id());
   }
 
   private void move(Live l, NpcDefinition n) {
