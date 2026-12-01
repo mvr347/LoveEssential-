@@ -42,6 +42,7 @@ public final class CommandSuggestions {
           Map.entry("new", "create"),
           Map.entry("tp", "teleport"),
           Map.entry("move", "edit"),
+          Map.entry("place", "edit"),
           Map.entry("debug", "debug"),
           Map.entry("select", "view"),
           Map.entry("sel", "view"),
@@ -79,6 +80,8 @@ public final class CommandSuggestions {
           Map.entry("новый", "new"),
           Map.entry("тп", "tp"),
           Map.entry("переместить", "move"),
+          Map.entry("места", "place"),
+          Map.entry("точка", "place"),
           Map.entry("включить", "enable"),
           Map.entry("выключить", "disable"));
 
