@@ -68,6 +68,11 @@ public final class Waystones implements Listener, AutoCloseable {
   private final Map<UUID, Object> loads = new HashMap<>();
   private final Set<UUID> loading = new HashSet<>();
   private final Map<String, SqliteStore.Document<Refund>> refunds = new HashMap<>();
+  /** Stones each online player has opened (loaded with the player; absent while the load is running). */
+  private final Map<UUID, Set<String>> seen = new HashMap<>();
+  /** Two labels per stone: one for players who opened it and one for those who did not (hidden per player). */
+  private final Map<String, Entity> openLabels = new HashMap<>();
+  private final Map<String, Entity> lockedLabels = new HashMap<>();
   private final Set<String> refunding = new HashSet<>();
   private NativeDialogs ui;
   private BukkitTask task;
@@ -210,7 +215,10 @@ public final class Waystones implements Listener, AutoCloseable {
                             n.style(),
                             n.model(),
                             n.routes(),
-                            n.size());
+                            n.size(),
+                            n.activation(),
+                            n.activationCost(),
+                            n.hidden());
                         nodes.put(d.id(), d);
                       }
                       return null;
@@ -722,6 +730,10 @@ public final class Waystones implements Listener, AutoCloseable {
 
   public void command(Player p, String[] args) {
     if (args.length > 0) {
+      if (args[0].equals("pay") && args.length > 1) {
+        pay(p, args[1]);
+        return;
+      }
       if (Set.of("cancel", "отмена").contains(args[0])) {
         var f = flights.get(p.getUniqueId());
         if (f != null && !f.moving) finish(f, false);
@@ -744,7 +756,7 @@ public final class Waystones implements Listener, AutoCloseable {
                 Comparator.comparingDouble(
                     n -> p.getLocation().distanceSquared(n.anchor().location())))
             .orElseThrow(() -> new IllegalArgumentException("waystones.nearby"));
-    travelMenu(p, closest.id(), 0);
+    use(p, closest.id());
   }
 
   public List<String> suggestions(Player p, String[] args) {
@@ -870,6 +882,16 @@ public final class Waystones implements Listener, AutoCloseable {
     return List.of(
         NativeDialogs.Field.select("size", lang.render("waystones.size"), selected, labels),
         ui.text("size_custom", "waystones.size-custom", Double.toString(current), 8));
+  }
+
+  /** Labels of the discovery modes in the editor: the module default first, then open / near / click / paid. */
+  private List<String> discoveryLabels() {
+    return List.of(
+        lang.text("waystones.act-default"),
+        lang.text("waystones.act-open"),
+        lang.text("waystones.act-near"),
+        lang.text("waystones.act-click"),
+        lang.text("waystones.act-paid"));
   }
 
   private double chosenSize(Map<String, String> values) {
@@ -1194,6 +1216,23 @@ public final class Waystones implements Listener, AutoCloseable {
     fields.add(NativeDialogs.Field.select("style", lang.render("waystones.style"), selected, styles));
     fields.addAll(sizeFields(n.factor()));
     fields.add(ui.text("model", "waystones.model", n.model(), 128));
+    var modes = discoveryLabels();
+    String currentMode =
+        n.activation() == null || n.activation().isBlank()
+            ? modes.get(0)
+            : modes.get(1 + List.of("open", "near", "click", "paid").indexOf(n.activation()));
+    fields.add(
+        NativeDialogs.Field.select(
+            "activation", lang.render("waystones.activation"), currentMode, modes));
+    fields.add(ui.text("act_cost", "waystones.activation-cost", "" + n.activationCost(), 10));
+    String shown = lang.text("waystones.hidden-shown");
+    String hiddenLabel = lang.text("waystones.hidden-hidden");
+    fields.add(
+        NativeDialogs.Field.select(
+            "hidden",
+            lang.render("waystones.hidden"),
+            n.hidden() ? hiddenLabel : shown,
+            List.of(shown, hiddenLabel)));
     ui.show(
         p,
         "waystones.appearance",
@@ -1210,9 +1249,13 @@ public final class Waystones implements Listener, AutoCloseable {
                   Model chosen = chosenModel(v.get("style"), v.get("model"));
                   String style = chosen.style();
                   if (style.equals("itemsadder")) customItem(chosen.item());
+                  int modeIndex = Math.max(0, modes.indexOf(v.get("activation")));
+                  String mode = modeIndex == 0 ? "" : List.of("open", "near", "click", "paid").get(modeIndex - 1);
+                  long cost = number(v, "act_cost", 0, 1_000_000_000L);
                   var next =
                       n.withAppearance(
-                          v.get("name"), style, chosen.item(), chosenSize(v), n.arrival());
+                              v.get("name"), style, chosen.item(), chosenSize(v), n.arrival())
+                          .withDiscovery(mode, cost, hiddenLabel.equals(v.get("hidden")));
                   save(
                       p,
                       next.withArrival(clearOfModel(next, n.arrival())),
@@ -1460,11 +1503,167 @@ public final class Waystones implements Listener, AutoCloseable {
                     }));
   }
 
+  // ---------------------------------------------------------------- discovery (2026-11-30)
+
+  private boolean discovery() {
+    return plugin.getConfig().getBoolean("waystones.discovery.enabled", true);
+  }
+
+  /** The stone's own mode, or the module default when the stone has none; unknown values fall back to a click. */
+  private String modeOf(Waystone n) {
+    String mode = n.activation();
+    if (mode == null || mode.isBlank())
+      mode = plugin.getConfig().getString("waystones.discovery.default-mode", "click");
+    return Waystone.ACTIVATIONS.contains(mode) ? mode : "click";
+  }
+
+  private long openCost(Waystone n) {
+    return n.activationCost() > 0
+        ? n.activationCost()
+        : Math.max(0, plugin.getConfig().getLong("waystones.discovery.default-cost", 100));
+  }
+
+  /** Whether the player may use the stone: discovery is off, the stone is always open, or the player opened it. */
+  private boolean opened(Player p, Waystone n) {
+    if (!discovery() || modeOf(n).equals("open")) return true;
+    var set = seen.get(p.getUniqueId());
+    return set != null && set.contains(n.id());
+  }
+
+  private void persistSeen(UUID player, Set<String> set) {
+    store.profile(player, "waystones-seen", String.join(",", new TreeSet<>(set)));
+  }
+
+  private void loadSeen(Player p) {
+    store
+        .profile(p.getUniqueId(), "waystones-seen")
+        .whenComplete(
+            (value, e) ->
+                main.execute(
+                    () -> {
+                      if (closed || !p.isOnline()) return;
+                      if (e != null) {
+                        lang.send(p, "errors.storage");
+                        return;
+                      }
+                      var set = new HashSet<String>();
+                      value.ifPresent(
+                          csv -> {
+                            for (String id : csv.split(",")) if (!id.isBlank()) set.add(id.trim());
+                          });
+                      seen.put(p.getUniqueId(), set);
+                      refreshLabels(p);
+                    }));
+  }
+
+  /** Opens the stone for the player and tells them; does nothing when it is already open or the data is not loaded. */
+  private boolean discover(Player p, Waystone n) {
+    var set = seen.get(p.getUniqueId());
+    if (set == null || !set.add(n.id())) return false;
+    persistSeen(p.getUniqueId(), set);
+    lang.send(p, "waystones.discovered", Map.of("name", n.name()));
+    p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, .6f, 1.5f);
+    p.spawnParticle(
+        Particle.END_ROD, n.anchor().location().add(0, 1.2, 0), 24, .3, .6, .3, .02);
+    updateLabels(p, n.id());
+    return true;
+  }
+
+  /** Shows the label that matches the player's state and hides the other one, for one stone. */
+  private void updateLabels(Player p, String id) {
+    var n = nodes.get(id);
+    var open = openLabels.get(id);
+    var locked = lockedLabels.get(id);
+    if (n == null || open == null || locked == null) return;
+    boolean isOpen = opened(p, n.value());
+    setVisible(p, open, isOpen);
+    setVisible(p, locked, !isOpen);
+  }
+
+  private void refreshLabels(Player p) {
+    for (String id : List.copyOf(openLabels.keySet())) updateLabels(p, id);
+  }
+
+  private void setVisible(Player p, Entity e, boolean visible) {
+    if (e == null || !e.isValid()) return;
+    if (visible) p.showEntity(plugin, e);
+    else p.hideEntity(plugin, e);
+  }
+
+  /** Opens by walking up: checked once a second for every online player who has not opened a "near" stone yet. */
+  private void scanNear() {
+    if (!discovery() || !enabled()) return;
+    double radius = plugin.getConfig().getDouble("waystones.discovery.radius", 4);
+    for (var p : Bukkit.getOnlinePlayers()) {
+      var set = seen.get(p.getUniqueId());
+      if (set == null || !love.authenticated(p)) continue;
+      for (var d : nodes.values()) {
+        var n = d.value();
+        if (set.contains(n.id())
+            || !modeOf(n).equals("near")
+            || !p.getWorld().getUID().equals(n.anchor().world())) continue;
+        if (p.getLocation().distanceSquared(n.anchor().location()) <= radius * radius) discover(p, n);
+      }
+    }
+  }
+
+  /** The player used the stone: open it first when it is closed (click, or a payment prompt), then show the travel menu. */
+  public void use(Player p, String id) {
+    var n = node(id);
+    if (!opened(p, n)) {
+      require(p);
+      if (!near(p, n)) throw new IllegalArgumentException("waystones.nearby");
+      if (seen.get(p.getUniqueId()) == null) throw new IllegalArgumentException("waystones.busy");
+      String mode = modeOf(n);
+      if (mode.equals("paid")) {
+        long cost = openCost(n);
+        p.sendMessage(
+            lang.render(
+                    "waystones.pay-prompt",
+                    Map.of(
+                        "name",
+                        n.name(),
+                        "cost",
+                        cost + " " + love.economy().map(LoveEconomy::currencyName).orElse("монет")))
+                .append(Component.space())
+                .append(
+                    lang.render("waystones.pay-button")
+                        .clickEvent(
+                            net.kyori.adventure.text.event.ClickEvent.runCommand(
+                                "/waystone pay " + number(n.id())))));
+        return;
+      }
+      // "near" stones also open on a click, so a player who stands at one is never told to wait for the scan.
+      discover(p, n);
+    }
+    travelMenu(p, id, 0);
+  }
+
+  /** {@code /waystone pay <number>}: pays the opening price of a closed "paid" stone. */
+  private void pay(Player p, String number) {
+    require(p);
+    var n = node(byNumber(number));
+    if (!near(p, n)) throw new IllegalArgumentException("waystones.nearby");
+    if (opened(p, n) || !modeOf(n).equals("paid")) return;
+    if (seen.get(p.getUniqueId()) == null) throw new IllegalArgumentException("waystones.busy");
+    long cost = openCost(n);
+    var economy = love.economy().orElse(null);
+    if (cost > 0 && (economy == null || !economy.has(p, cost)))
+      throw new IllegalArgumentException("waystones.no-funds");
+    if (cost > 0 && !economy.charge(p, cost)) throw new IllegalArgumentException("waystones.no-funds");
+    if (!discover(p, n) && cost > 0) economy.give(p, cost);
+  }
+
   public void travelMenu(Player p, String source, int requested) {
     require(p);
     var n = node(source);
     if (!near(p, n)) throw new IllegalArgumentException("waystones.nearby");
-    var routes = n.routes().stream().filter(r -> nodes.containsKey(r.target())).toList();
+    // A closed destination is shown grey ("not opened"), unless the stone is marked hidden: then it is not listed at all.
+    var routes =
+        n.routes().stream()
+            .filter(r -> nodes.containsKey(r.target()))
+            .filter(r -> opened(p, node(r.target())) || !node(r.target()).hidden())
+            .toList();
     int page = page(requested, routes.size());
     var m = menu(p, "travel", List.of(source, page));
     m.allowed = who -> enabled() && nodes.containsKey(source) && node(source) == n && near(who, n);
@@ -1488,6 +1687,18 @@ public final class Waystones implements Listener, AutoCloseable {
               status(p, r, target));
       var lore =
           plugin.getConfig().getStringList("waystones.gui.menus.waystones-travel.route-lore");
+      if (!opened(p, target)) {
+        card(
+            m,
+            MenuStyle.CONTENT[i % 21],
+            plugin
+                .getConfig()
+                .getString("waystones.discovery.locked-title", "<gray><name> <dark_gray>· <red>не открыт"),
+            plugin.getConfig().getStringList("waystones.discovery.locked-lore"),
+            vars,
+            null);
+        continue;
+      }
       card(
           m,
           MenuStyle.CONTENT[i % 21],
@@ -1535,6 +1746,7 @@ public final class Waystones implements Listener, AutoCloseable {
             .filter(a -> a.target().equals(target))
             .findFirst()
             .orElseThrow(() -> new IllegalArgumentException("waystones.not-found"));
+    if (!opened(p, to)) throw new IllegalArgumentException("waystones.locked");
     check(p, r, to);
     if (cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis())
       throw new IllegalArgumentException("waystones.cooling");
@@ -1609,6 +1821,7 @@ public final class Waystones implements Listener, AutoCloseable {
     }
     if (ticks % 20 == 0) {
       reconcile();
+      scanNear();
       for (var p : Bukkit.getOnlinePlayers()) deliver(p);
     }
   }
@@ -1768,6 +1981,7 @@ public final class Waystones implements Listener, AutoCloseable {
                         try {
                           cooldowns.put(p.getUniqueId(), value.map(Long::parseLong).orElse(0L));
                           loading.remove(p.getUniqueId());
+                          loadSeen(p);
                           deliver(p);
                         } catch (NumberFormatException invalid) {
                           lang.send(p, "errors.storage");
@@ -1898,29 +2112,47 @@ public final class Waystones implements Listener, AutoCloseable {
               },
               n.id());
       }
-      if (profile.text())
-        entity(
-            profile.label(at, n.style()),
-            TextDisplay.class,
-            entities,
-            e -> {
-              e.text(
-                  text(
-                      plugin
-                          .getConfig()
-                          .getString("waystones.render.label-text", "<gold><name> <gray>· ПКМ"),
-                      Map.of("name", n.name())));
-              e.setBillboard(Display.Billboard.CENTER);
-              e.setAlignment(TextDisplay.TextAlignment.CENTER);
-              e.setShadowed(true);
-              e.setDefaultBackground(false);
-              e.setBackgroundColor(Color.fromARGB(0));
-              e.setLineWidth(240);
-              var tr = e.getTransformation();
-              tr.getScale().set((float) profile.textScale());
-              e.setTransformation(tr);
-            },
-            n.id());
+      if (profile.text()) {
+        // Two labels on the same spot; each player sees the one that matches their state (see updateLabels).
+        String hint =
+            plugin
+                .getConfig()
+                .getString("waystones.discovery.hints." + modeOf(n), "")
+                .replace("<cost>", "" + openCost(n));
+        for (boolean locked : new boolean[] {false, true}) {
+          var label =
+              entity(
+                  profile.label(at, n.style()),
+                  TextDisplay.class,
+                  entities,
+                  e -> {
+                    e.text(
+                        text(
+                            locked
+                                ? plugin
+                                    .getConfig()
+                                    .getString(
+                                        "waystones.discovery.label-locked",
+                                        "<gray><name> <dark_gray>· <red>не открыт <gray><hint>")
+                                : plugin
+                                    .getConfig()
+                                    .getString(
+                                        "waystones.render.label-text", "<gold><name> <gray>· ПКМ"),
+                            Map.of("name", n.name(), "hint", hint)));
+                    e.setBillboard(Display.Billboard.CENTER);
+                    e.setAlignment(TextDisplay.TextAlignment.CENTER);
+                    e.setShadowed(true);
+                    e.setDefaultBackground(false);
+                    e.setBackgroundColor(Color.fromARGB(0));
+                    e.setLineWidth(240);
+                    var tr = e.getTransformation();
+                    tr.getScale().set((float) profile.textScale());
+                    e.setTransformation(tr);
+                  },
+                  n.id());
+          (locked ? lockedLabels : openLabels).put(n.id(), label);
+        }
+      }
       entity(
           profile.center(at, n.style()),
           Interaction.class,
@@ -1932,13 +2164,18 @@ public final class Waystones implements Listener, AutoCloseable {
           },
           n.id());
       models.put(n.id(), entities);
+      for (var player : Bukkit.getOnlinePlayers()) updateLabels(player, n.id());
     } catch (RuntimeException e) {
       entities.forEach(Entity::remove);
+      openLabels.remove(n.id());
+      lockedLabels.remove(n.id());
       throw e;
     }
   }
 
   private void removeModel(String id) {
+    openLabels.remove(id);
+    lockedLabels.remove(id);
     var list = models.remove(id);
     if (list != null) list.forEach(Entity::remove);
   }
@@ -1951,7 +2188,7 @@ public final class Waystones implements Listener, AutoCloseable {
     e.setCancelled(true);
     if (e.getHand() != EquipmentSlot.HAND) return;
     try {
-      travelMenu(e.getPlayer(), id, 0);
+      use(e.getPlayer(), id);
     } catch (IllegalArgumentException failure) {
       lang.send(e.getPlayer(), failure.getMessage());
     }
@@ -2011,6 +2248,7 @@ public final class Waystones implements Listener, AutoCloseable {
     sessions.remove(p.getUniqueId());
     cooldowns.remove(p.getUniqueId());
     loading.remove(p.getUniqueId());
+    seen.remove(p.getUniqueId());
   }
 
   @Override
@@ -2025,5 +2263,6 @@ public final class Waystones implements Listener, AutoCloseable {
     loads.clear();
     cooldowns.clear();
     loading.clear();
+    seen.clear();
   }
 }

@@ -87,6 +87,8 @@ class WaystonesIntegrationTest {
     plugin = MockBukkit.load(LoveEssentialPlugin.class);
     waitFor(plugin::ready);
     plugin.getConfig().set("waystones.render.enabled", false);
+    // The travel tests below are about routes, money and cooldowns: every stone is open for them (discovery has its own test).
+    plugin.getConfig().set("waystones.discovery.enabled", false);
     plugin.getConfig().set("npc.max-active", 0);
     for (String id : List.of("tab", "scoreboard", "starter", "rtp"))
       await(plugin.module(id, false));
@@ -481,6 +483,28 @@ class WaystonesIntegrationTest {
             .contains("Оформление"));
     assertEquals(List.of("1", "2"), travel.suggestions(player, new String[] {"edit", ""}));
     assertThrows(IllegalArgumentException.class, () -> travel.begin(player, "2", "1"));
+  }
+
+  @Test
+  void aClosedStoneCannotBeTravelledToUntilItIsOpened() throws Exception {
+    plugin.getConfig().set("waystones.discovery.enabled", true);
+    server.getScheduler().performTicks(5); // the player's opened stones load on the main thread
+    // Stone 1 opens with a click (the module default) when the player uses it; stone 2 stays closed.
+    travel.use(player, "1");
+    var locked = assertThrows(IllegalArgumentException.class, () -> travel.begin(player, "1", "2"));
+    assertEquals("waystones.locked", locked.getMessage());
+    // The owner marks stone 2 as always open: travel works without opening it.
+    var at = Position.of(new Location(world, 20.5, 64, .5, 180, 0));
+    var existing = await(store.get("waystone", "2", Waystone.class)).orElseThrow();
+    await(
+        store.save(
+            "waystone",
+            "2",
+            existing.revision(),
+            existing.value().withDiscovery("open", 0, false),
+            "test"));
+    await(travel.load());
+    travel.begin(player, "1", "2");
   }
 
   @Test
