@@ -551,6 +551,10 @@ public final class Commands implements CommandExecutor, TabCompleter {
         var moved = n.withSpawn(Position.of(p.getLocation()));
         complete(p, npcs.save(moved, n.revision(), p.getUniqueId().toString()), "npc.moved");
       }
+      case "place", "места", "точка" -> {
+        permission(p, "edit");
+        npcPlace(p, slice(args, 1));
+      }
       case "debug", "отладка" -> {
         permission(p, "debug");
         lang.send(p, "npc.debug", Map.of("state", npcs.debug(npcSelection.target(p, args.length > 1 ? args[1] : null).id())));
@@ -650,6 +654,81 @@ public final class Commands implements CommandExecutor, TabCompleter {
       npcSelection.select(p, saved);
       npcSummary(p, saved, "npc.created");
     }));
+  }
+
+  /**
+   * {@code /npc place add <с часа> <до часа> [NPC]} adds the admin's current spot as a place of the NPC for those game
+   * hours (6 = sunrise, 12 = noon, 18 = sunset, 0 = midnight); {@code list}, {@code remove <n>} and {@code clear} manage
+   * them. Several places make the NPC stand "here by day, there by evening".
+   */
+  private void npcPlace(Player p, String[] a) {
+    String sub = a.length == 0 ? "list" : a[0].toLowerCase(Locale.ROOT);
+    switch (sub) {
+      case "add", "добавить" -> {
+        if (a.length < 3) {
+          usage(p, "/npc place add <с часа 0-24> <до часа 0-24> [номер NPC]");
+          return;
+        }
+        int from;
+        int to;
+        try {
+          from = Integer.parseInt(a[1]);
+          to = Integer.parseInt(a[2]);
+        } catch (NumberFormatException e) {
+          throw new IllegalArgumentException("npc.place-hours");
+        }
+        var n = npcSelection.target(p, a.length > 3 ? a[3] : null);
+        if (!love.territorialAccess(p, p.getLocation())) throw new IllegalArgumentException("errors.territory");
+        var slots = new ArrayList<>(NpcPlaces.parse(n.option(NpcPlaces.KEY, "")));
+        if (slots.size() >= NpcPlaces.MAX) throw new IllegalArgumentException("npc.place-limit");
+        slots.add(new NpcPlaces.Slot(from, to, Position.of(p.getLocation())));
+        savePlaces(p, n, slots, "npc.place-added");
+      }
+      case "remove", "удалить" -> {
+        if (a.length < 2) {
+          usage(p, "/npc place remove <номер места> [номер NPC]");
+          return;
+        }
+        var n = npcSelection.target(p, a.length > 2 ? a[2] : null);
+        var slots = new ArrayList<>(NpcPlaces.parse(n.option(NpcPlaces.KEY, "")));
+        int index;
+        try {
+          index = Integer.parseInt(a[1]) - 1;
+        } catch (NumberFormatException e) {
+          throw new IllegalArgumentException("errors.input");
+        }
+        if (index < 0 || index >= slots.size()) throw new IllegalArgumentException("npc.place-none");
+        slots.remove(index);
+        savePlaces(p, n, slots, "npc.place-removed");
+      }
+      case "clear", "очистить" -> {
+        var n = npcSelection.target(p, a.length > 1 ? a[1] : null);
+        savePlaces(p, n, List.of(), "npc.place-cleared");
+      }
+      default -> {
+        var n = npcSelection.target(p, a.length > 1 && sub.equals("list") ? a[1] : null);
+        var slots = NpcPlaces.parse(n.option(NpcPlaces.KEY, ""));
+        if (slots.isEmpty()) {
+          lang.send(p, "npc.place-empty");
+          return;
+        }
+        for (int i = 0; i < slots.size(); i++) {
+          var s = slots.get(i);
+          var world = Bukkit.getWorld(s.at().world());
+          lang.send(p, "npc.place-line", Map.of(
+              "index", "" + (i + 1), "from", "" + s.from(), "to", "" + s.to(),
+              "where", (world == null ? "?" : world.getName()) + " " + Math.round(s.at().x()) + " "
+                  + Math.round(s.at().y()) + " " + Math.round(s.at().z())));
+        }
+      }
+    }
+  }
+
+  private void savePlaces(Player p, NpcDefinition n, List<NpcPlaces.Slot> slots, String success) {
+    var settings = new HashMap<>(n.settings());
+    if (slots.isEmpty()) settings.remove(NpcPlaces.KEY);
+    else settings.put(NpcPlaces.KEY, NpcPlaces.format(slots));
+    complete(p, npcs.save(n.withSettings(settings), n.revision(), p.getUniqueId().toString()), success);
   }
 
   private void usage(Player p, String usage) {

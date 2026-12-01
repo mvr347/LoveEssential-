@@ -600,6 +600,16 @@ messages:
     list-empty: '<yellow>Подходящих NPC нет.'
     teleported: '<green>Вы рядом с NPC №<id>.'
     moved: '<green>NPC перемещён на ваше место.'
+    # 2026-11-30: несколько мест NPC по времени суток (/npc place). Часы игровые: 6 — рассвет, 12 — полдень, 18 — закат, 0 — полночь.
+    place-added: '<green>Место добавлено: NPC будет стоять здесь в указанные часы. <gray>Список: /npc place list'
+    place-removed: '<green>Место убрано.'
+    place-cleared: '<green>Все места NPC убраны, он снова стоит на своей точке.'
+    place-empty: '<yellow>У NPC нет мест по времени. Добавьте: /npc place add <с часа> <до часа>'
+    place-line: '<gray><index>. <white><from>–<to> ч <dark_gray>· <gray><where>'
+    place-hours: '<red>Часы — целые числа от 0 до 24 (6 — рассвет, 12 — полдень, 18 — закат, 0 — полночь).'
+    place-invalid: '<red>Места NPC записаны неверно.'
+    place-limit: '<red>У NPC может быть не больше 8 мест.'
+    place-none: '<red>Места с таким номером нет: /npc place list'
     usage: '<yellow>Использование: <usage>'
     none-selected: "<yellow>Сначала выберите NPC: посмотрите на него и нажмите <click:run_command:'/npc sel'>[Выбрать]</click> <gray>или откройте <click:run_command:'/npc list'>[Список]</click>."
     none-targeted: '<red>Посмотрите на NPC или укажите его: /npc sel <id>'

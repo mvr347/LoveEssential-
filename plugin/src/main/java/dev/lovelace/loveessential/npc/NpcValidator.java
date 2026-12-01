@@ -72,7 +72,7 @@ public final class NpcValidator {
                 "follow-player",
                 "description-key",
                 "interaction-mode",
-                "interaction-sound", "off-duty", "dialog-friendly", "dialog-fearful", "dialog-skeptical")
+                "interaction-sound", "off-duty", NpcPlaces.KEY, "dialog-friendly", "dialog-fearful", "dialog-skeptical")
             .contains(k);
   }
 
@@ -112,6 +112,7 @@ public final class NpcValidator {
           }
         yield valid;
       }
+      case NpcPlaces.KEY -> v.length() <= 1024 && NpcPlaces.valid(v);
       case "skin-value", "skin-signature" -> v.length() <= 8192 && v.matches("[A-Za-z0-9+/=]*");
       case "pose" -> {
         try {
