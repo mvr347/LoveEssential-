@@ -306,6 +306,22 @@ public final class LoveEssentialNpcProvider implements NpcProvider, Listener, Au
     if (relayed.isCancelled()) event.setCancelled(true);
   }
 
+  /**
+   * The dialog window of LoveContracts replays a click when the player presses the NPC's own-occupation button and marks
+   * the player with "npc_dialog_replay". Nobody cancelled the replay, so the NPC's own actions (a command, a dialog of
+   * LoveEssential) are what the player asked for: run them. Plugins that serve the click themselves cancel it.
+   */
+  @EventHandler(priority = EventPriority.MONITOR)
+  public void replayed(NpcClickEvent event) {
+    if (event.isCancelled()
+        || event.click() != NpcClick.RIGHT
+        || event.npc() == null
+        || !ID.equals(event.npc().providerId())
+        || !event.getPlayer().hasMetadata("npc_dialog_replay")) return;
+    var service = npcs;
+    if (service != null) service.replay(event.getPlayer(), event.npc().key());
+  }
+
   private final class Handle implements NpcHandle {
     private final String id;
 
