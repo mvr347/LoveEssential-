@@ -1113,6 +1113,16 @@ public final class NpcService implements Listener, AutoCloseable {
             .filter(l -> l.viewer == null || l.viewer.equals(p.getUniqueId()))
             .findFirst()
             .orElse(null);
+    // The dialog window can stay open while the player walks away: the NPC's own actions need the same access and
+    // closeness a direct click needs (a little more tolerance, the player stood in front of it a moment ago).
+    if (!accessible(p, n)
+        || instance != null
+            && p.getLocation().getWorld().equals(instance.entity.getWorld())
+            && p.getLocation().distanceSquared(instance.entity.getLocation())
+                > Math.pow(n.number("interaction-range", 4) * 2, 2)) {
+      lang.send(p, "errors.access");
+      return;
+    }
     perform(p, n, instance == null ? null : instance.entity);
   }
 
