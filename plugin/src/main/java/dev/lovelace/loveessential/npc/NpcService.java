@@ -788,12 +788,24 @@ public final class NpcService implements Listener, AutoCloseable {
     return n.spawn().location();
   }
 
+  /** Parsed places by their raw setting: the value is read every tick for every live NPC, so it is parsed once. */
+  private final Map<String, List<NpcPlaces.Slot>> placeCache = new ConcurrentHashMap<>();
+
+  private List<NpcPlaces.Slot> parsedPlaces(String raw) {
+    var cached = placeCache.get(raw);
+    if (cached != null) return cached;
+    var parsed = NpcPlaces.parse(raw);
+    if (placeCache.size() > 256) placeCache.clear();
+    placeCache.put(raw, parsed);
+    return parsed;
+  }
+
   /** The place whose hours hold the world time, or null (no places, none active, or a broken value). */
   private NpcPlaces.Slot slot(NpcDefinition n) {
     String raw = n.option(NpcPlaces.KEY, "");
     if (raw.isEmpty()) return null;
     try {
-      var slots = NpcPlaces.parse(raw);
+      var slots = parsedPlaces(raw);
       if (slots.isEmpty()) return null;
       var world = Bukkit.getWorld(slots.get(0).at().world());
       var index = NpcPlaces.active(slots, world == null ? 0 : world.getTime());
@@ -852,17 +864,34 @@ public final class NpcService implements Listener, AutoCloseable {
   /** When the hours of another place begin, the NPC walks off the stage: it is moved there (once per change). */
   private void relocate(Live l, NpcDefinition n) {
     if (tick % 20 != 0 || n.option(NpcPlaces.KEY, "").isEmpty()) return;
-    var now = slot(n);
-    if (!l.placeKnown) {
-      // It was spawned at the active place already: remember it without moving.
-      l.placeKnown = true;
+    try {
+      var now = slot(n);
+      Location to = home(n);
+      if (!l.placeKnown) {
+        // First look after the NPC appeared. It was spawned at the active place, unless a boundary fell between the
+        // spawn and this look: then it is moved at once. Either way the hologram is put where the NPC stands.
+        l.placeKnown = true;
+        l.place = now;
+        if (to.getWorld().equals(l.entity.getWorld()) && to.distanceSquared(l.entity.getLocation()) > 4) {
+          moveTo(l, n, to);
+        }
+        relocated.accept(n.id());
+        return;
+      }
+      if (java.util.Objects.equals(now, l.place)) return;
+      // The destination must be loaded and safe: the NPC stays where it is (and is tried again a second later) otherwise;
+      // a chunk is never loaded here just for an NPC nobody stands next to.
+      if (!to.getWorld().isChunkLoaded(to.getBlockX() >> 4, to.getBlockZ() >> 4) || !safe(n, to)) return;
       l.place = now;
-      return;
+      moveTo(l, n, to);
+      relocated.accept(n.id());
+    } catch (RuntimeException failure) {
+      // A broken place must not stop the tick of every other NPC.
+      plugin.getLogger().warning("NPC " + n.id() + ": не удалось сменить место: " + failure.getMessage());
     }
-    if (java.util.Objects.equals(now, l.place)) return;
-    l.place = now;
-    Location to = home(n);
-    if (!to.getWorld().isChunkLoaded(to.getBlockX() >> 4, to.getBlockZ() >> 4)) to.getChunk().load();
+  }
+
+  private void moveTo(Live l, NpcDefinition n, Location to) {
     l.entity.teleport(to);
     l.last = to;
     l.path = List.of();
@@ -870,7 +899,6 @@ public final class NpcService implements Listener, AutoCloseable {
     l.wait = 0;
     l.finished = false;
     l.movementGeneration++;
-    relocated.accept(n.id());
   }
 
   private void move(Live l, NpcDefinition n) {

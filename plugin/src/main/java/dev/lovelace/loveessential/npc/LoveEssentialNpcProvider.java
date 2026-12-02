@@ -95,7 +95,10 @@ public final class LoveEssentialNpcProvider implements NpcProvider, Listener, Au
   public void close() {
     HandlerList.unregisterAll(this);
     deleting.clear();
-    if (npcs != null) npcs.spawnGate(definition -> true);
+    if (npcs != null) {
+      npcs.spawnGate(definition -> true);
+      npcs.relocated(id -> {});
+    }
   }
 
   @Override
