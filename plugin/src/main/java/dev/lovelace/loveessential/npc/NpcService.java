@@ -47,6 +47,20 @@ public final class NpcService implements Listener, AutoCloseable {
 
   /** Lets an integration veto a spawn (schedules, provider contract); true allows it. */
   private volatile Predicate<NpcDefinition> spawnGate = n -> true;
+  /** Told when an NPC changed its place (see {@link NpcPlaces}): the provider moves the hologram with it. */
+  private volatile Consumer<String> relocated = id -> {};
+
+  public void relocated(Consumer<String> listener) {
+    relocated = Objects.requireNonNull(listener);
+  }
+
+  /** Where the NPC stands now: its active place, or its spawn point. */
+  public Position placeOf(String id) {
+    var n = definitions.get(id);
+    if (n == null) return null;
+    var slot = slot(n);
+    return slot != null ? slot.at() : n.spawn();
+  }
 
   public void spawnGate(Predicate<NpcDefinition> gate) {
     spawnGate = Objects.requireNonNull(gate);
@@ -176,6 +190,10 @@ public final class NpcService implements Listener, AutoCloseable {
     Location last;
     NpcRoutine.State routine;
     int movementGeneration;
+    /** The place the NPC was last sent to (see {@link NpcPlaces}); {@link #placeKnown} is false until the first look. */
+    NpcPlaces.Slot place;
+
+    boolean placeKnown;
 
     Live(String key, NpcDefinition n, UUID viewer, LivingEntity e, boolean preview) {
       this.key = key;
@@ -538,7 +556,7 @@ public final class NpcService implements Listener, AutoCloseable {
   }
 
   private LivingEntity spawn0(NpcDefinition n, UUID viewer, boolean preview) {
-    Location at = n.spawn().location();
+    Location at = home(n);
     if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4) || !safe(n, at))
       return null;
     if (!preview && hidden.contains(n.id())) return null;
@@ -659,7 +677,7 @@ public final class NpcService implements Listener, AutoCloseable {
         if (!n.enabled() || !scheduled(n)) continue;
         Location at;
         try {
-          at = n.spawn().location();
+          at = home(n);
         } catch (IllegalStateException e) {
           continue;
         }
@@ -754,6 +772,49 @@ public final class NpcService implements Listener, AutoCloseable {
     }
   }
 
+  /**
+   * Where the NPC stands now: the place whose hours hold the world time (see {@link NpcPlaces}), or its own spawn
+   * when it has no places or none of them is active.
+   */
+  private Location home(NpcDefinition n) {
+    var slot = slot(n);
+    if (slot != null) {
+      try {
+        return slot.at().location();
+      } catch (IllegalStateException ignored) {
+        // a place in an unloaded world falls back to the spawn point
+      }
+    }
+    return n.spawn().location();
+  }
+
+  /** Parsed places by their raw setting: the value is read every tick for every live NPC, so it is parsed once. */
+  private final Map<String, List<NpcPlaces.Slot>> placeCache = new ConcurrentHashMap<>();
+
+  private List<NpcPlaces.Slot> parsedPlaces(String raw) {
+    var cached = placeCache.get(raw);
+    if (cached != null) return cached;
+    var parsed = NpcPlaces.parse(raw);
+    if (placeCache.size() > 256) placeCache.clear();
+    placeCache.put(raw, parsed);
+    return parsed;
+  }
+
+  /** The place whose hours hold the world time, or null (no places, none active, or a broken value). */
+  private NpcPlaces.Slot slot(NpcDefinition n) {
+    String raw = n.option(NpcPlaces.KEY, "");
+    if (raw.isEmpty()) return null;
+    try {
+      var slots = parsedPlaces(raw);
+      if (slots.isEmpty()) return null;
+      var world = Bukkit.getWorld(slots.get(0).at().world());
+      var index = NpcPlaces.active(slots, world == null ? 0 : world.getTime());
+      return index.map(slots::get).orElse(null);
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+  }
+
   private NpcRoutine.State routine(NpcDefinition n) {
     var world = Bukkit.getWorld(n.spawn().world());
     return NpcRoutine.state(world == null ? 0 : world.getTime(),
@@ -800,7 +861,48 @@ public final class NpcService implements Listener, AutoCloseable {
     return best;
   }
 
+  /** When the hours of another place begin, the NPC walks off the stage: it is moved there (once per change). */
+  private void relocate(Live l, NpcDefinition n) {
+    if (tick % 20 != 0 || n.option(NpcPlaces.KEY, "").isEmpty()) return;
+    try {
+      var now = slot(n);
+      Location to = home(n);
+      if (!l.placeKnown) {
+        // First look after the NPC appeared. It was spawned at the active place, unless a boundary fell between the
+        // spawn and this look: then it is moved at once. Either way the hologram is put where the NPC stands.
+        l.placeKnown = true;
+        l.place = now;
+        if (to.getWorld().equals(l.entity.getWorld()) && to.distanceSquared(l.entity.getLocation()) > 4) {
+          moveTo(l, n, to);
+        }
+        relocated.accept(n.id());
+        return;
+      }
+      if (java.util.Objects.equals(now, l.place)) return;
+      // The destination must be loaded and safe: the NPC stays where it is (and is tried again a second later) otherwise;
+      // a chunk is never loaded here just for an NPC nobody stands next to.
+      if (!to.getWorld().isChunkLoaded(to.getBlockX() >> 4, to.getBlockZ() >> 4) || !safe(n, to)) return;
+      l.place = now;
+      moveTo(l, n, to);
+      relocated.accept(n.id());
+    } catch (RuntimeException failure) {
+      // A broken place must not stop the tick of every other NPC.
+      plugin.getLogger().warning("NPC " + n.id() + ": не удалось сменить место: " + failure.getMessage());
+    }
+  }
+
+  private void moveTo(Live l, NpcDefinition n, Location to) {
+    l.entity.teleport(to);
+    l.last = to;
+    l.path = List.of();
+    l.pathIndex = 0;
+    l.wait = 0;
+    l.finished = false;
+    l.movementGeneration++;
+  }
+
   private void move(Live l, NpcDefinition n) {
+    relocate(l, n);
     NpcRoutine.State state = n.flag("routine-enabled", false) ? routine(n) : null;
     if (state != l.routine) {
       l.routine = state;
@@ -822,7 +924,7 @@ public final class NpcService implements Listener, AutoCloseable {
     Location destination;
     Route.Point point = null;
     if (movement.equals("home")) {
-      destination = n.spawn().location();
+      destination = home(n);
       if (destination.distanceSquared(l.entity.getLocation()) <= .64) {
         l.entity.setRotation(destination.getYaw(), destination.getPitch());
         return;
@@ -1012,7 +1114,7 @@ public final class NpcService implements Listener, AutoCloseable {
         l.failures = 0;
       }
       case "RETURN_HOME" -> {
-        var home = n.spawn().location();
+        var home = home(n);
         if (n.flag("teleport-on-stuck", false) && safe(n, home) && territory(n, home))
           l.entity.teleport(home);
         l.finished = true;

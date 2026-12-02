@@ -82,6 +82,7 @@ public final class LoveEssentialNpcProvider implements NpcProvider, Listener, Au
 
   public void start() {
     Bukkit.getPluginManager().registerEvents(this, plugin);
+    npcs.relocated(this::followHologram);
     npcs.spawnGate(
         definition -> {
           var event = new NpcSpawnEvent(new Handle(definition.id()));
@@ -94,7 +95,10 @@ public final class LoveEssentialNpcProvider implements NpcProvider, Listener, Au
   public void close() {
     HandlerList.unregisterAll(this);
     deleting.clear();
-    if (npcs != null) npcs.spawnGate(definition -> true);
+    if (npcs != null) {
+      npcs.spawnGate(definition -> true);
+      npcs.relocated(id -> {});
+    }
   }
 
   @Override
@@ -274,6 +278,19 @@ public final class LoveEssentialNpcProvider implements NpcProvider, Listener, Au
     return "@inline:" + MINI.serialize(name);
   }
 
+  /** The NPC moved to another of its places: its hologram follows (same lines, new anchor). */
+  private void followHologram(String id) {
+    var existing = holograms == null ? Optional.<HologramService.Snapshot>empty() : holograms.get("npc-" + id);
+    var at = npcs == null ? null : npcs.placeOf(id);
+    if (existing.isEmpty() || at == null) return;
+    var old = existing.get().value();
+    var anchor = new Position(at.world(), at.x(), at.y() + HOLOGRAM_HEIGHT, at.z(), 0, 0);
+    holograms.save(
+        new HologramService.Hologram(
+            old.id(), anchor, old.pages(), old.background(), old.shadow(), old.spacing(), old.range()),
+        existing.get().revision());
+  }
+
   private void removeHologram(String id) {
     holograms
         .get("npc-" + id)
@@ -287,7 +304,7 @@ public final class LoveEssentialNpcProvider implements NpcProvider, Listener, Au
       removeHologram(id);
       return;
     }
-    var at = definition.get().spawn();
+    var at = npcs != null && npcs.placeOf(id) != null ? npcs.placeOf(id) : definition.get().spawn();
     var anchor = new Position(at.world(), at.x(), at.y() + HOLOGRAM_HEIGHT, at.z(), 0, 0);
     var page =
         new HologramService.Page(
