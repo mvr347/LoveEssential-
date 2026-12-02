@@ -73,6 +73,8 @@ public final class Waystones implements Listener, AutoCloseable {
   /** Two labels per stone: one for players who opened it and one for those who did not (hidden per player). */
   private final Map<String, Entity> openLabels = new HashMap<>();
   private final Map<String, Entity> lockedLabels = new HashMap<>();
+  /** The latest opened-stones load of each player; an older callback that finds another token stops. */
+  private final Map<UUID, Object> seenLoads = new HashMap<>();
   private final Set<String> refunding = new HashSet<>();
   private NativeDialogs ui;
   private BukkitTask task;
@@ -1531,19 +1533,41 @@ public final class Waystones implements Listener, AutoCloseable {
   }
 
   private void persistSeen(UUID player, Set<String> set) {
-    store.profile(player, "waystones-seen", String.join(",", new TreeSet<>(set)));
+    store
+        .profile(player, "waystones-seen", String.join(",", new TreeSet<>(set)))
+        .whenComplete(
+            (v, e) -> {
+              if (e != null)
+                plugin
+                    .getLogger()
+                    .warning("Не удалось сохранить открытые путевые столбы игрока " + player + ": " + e);
+            });
   }
 
   private void loadSeen(Player p) {
+    loadSeen(p, 0);
+  }
+
+  /**
+   * Reads the player's opened stones. A newer load of the same player (quit and rejoin) wins over an older callback,
+   * and one failed read is retried after five seconds; without the set the player could not use any closed stone.
+   */
+  private void loadSeen(Player p, int attempt) {
+    Object token = new Object();
+    seenLoads.put(p.getUniqueId(), token);
     store
         .profile(p.getUniqueId(), "waystones-seen")
         .whenComplete(
             (value, e) ->
                 main.execute(
                     () -> {
-                      if (closed || !p.isOnline()) return;
+                      if (closed || !p.isOnline() || seenLoads.get(p.getUniqueId()) != token) return;
                       if (e != null) {
-                        lang.send(p, "errors.storage");
+                        if (attempt < 2) {
+                          Bukkit.getScheduler().runTaskLater(plugin, () -> loadSeen(p, attempt + 1), 100L);
+                        } else {
+                          lang.send(p, "errors.storage");
+                        }
                         return;
                       }
                       var set = new HashSet<String>();
@@ -1577,7 +1601,8 @@ public final class Waystones implements Listener, AutoCloseable {
     if (n == null || open == null || locked == null) return;
     boolean isOpen = opened(p, n.value());
     setVisible(p, open, isOpen);
-    setVisible(p, locked, !isOpen);
+    // A stone marked "hidden" shows nothing to a player who has not opened it, not even its name.
+    setVisible(p, locked, !isOpen && !n.value().hidden());
   }
 
   private void refreshLabels(Player p) {
@@ -1594,15 +1619,18 @@ public final class Waystones implements Listener, AutoCloseable {
   private void scanNear() {
     if (!discovery() || !enabled()) return;
     double radius = plugin.getConfig().getDouble("waystones.discovery.radius", 4);
+    double limit = radius * radius;
+    // The stones that open by walking up, found once per scan instead of once per player and stone.
+    var nearStones = new ArrayList<Waystone>();
+    for (var d : nodes.values()) if (modeOf(d.value()).equals("near")) nearStones.add(d.value());
+    if (nearStones.isEmpty()) return;
     for (var p : Bukkit.getOnlinePlayers()) {
       var set = seen.get(p.getUniqueId());
       if (set == null || !love.authenticated(p)) continue;
-      for (var d : nodes.values()) {
-        var n = d.value();
-        if (set.contains(n.id())
-            || !modeOf(n).equals("near")
-            || !p.getWorld().getUID().equals(n.anchor().world())) continue;
-        if (p.getLocation().distanceSquared(n.anchor().location()) <= radius * radius) discover(p, n);
+      var at = p.getLocation();
+      for (var n : nearStones) {
+        if (set.contains(n.id()) || !p.getWorld().getUID().equals(n.anchor().world())) continue;
+        if (at.distanceSquared(n.anchor().location()) <= limit) discover(p, n);
       }
     }
   }
@@ -2237,6 +2265,9 @@ public final class Waystones implements Listener, AutoCloseable {
   @EventHandler
   public void join(PlayerJoinEvent e) {
     loadPlayer(e.getPlayer());
+    // Until the opened stones are loaded every stone counts as closed for this player, so only the locked labels show
+    // (a new player otherwise sees the open and the locked label on top of each other).
+    refreshLabels(e.getPlayer());
   }
 
   @EventHandler
@@ -2249,6 +2280,7 @@ public final class Waystones implements Listener, AutoCloseable {
     cooldowns.remove(p.getUniqueId());
     loading.remove(p.getUniqueId());
     seen.remove(p.getUniqueId());
+    seenLoads.remove(p.getUniqueId());
   }
 
   @Override
@@ -2264,5 +2296,6 @@ public final class Waystones implements Listener, AutoCloseable {
     cooldowns.clear();
     loading.clear();
     seen.clear();
+    seenLoads.clear();
   }
 }
