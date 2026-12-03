@@ -220,7 +220,9 @@ public final class Waystones implements Listener, AutoCloseable {
                             n.size(),
                             n.activation(),
                             n.activationCost(),
-                            n.hidden());
+                            n.hidden(),
+                            n.particles() == null ? "" : n.particles(),
+                            n.radius());
                         nodes.put(d.id(), d);
                       }
                       return null;
@@ -896,6 +898,21 @@ public final class Waystones implements Listener, AutoCloseable {
         lang.text("waystones.act-paid"));
   }
 
+  private static String trimNumber(double value) {
+    return value == Math.rint(value) ? Long.toString((long) value) : Double.toString(value);
+  }
+
+  /** The stone's own walk-up radius from the editor: 0 (module default) up to {@link Waystone#MAX_RADIUS}. */
+  private static double chosenRadius(Map<String, String> values) {
+    try {
+      double v = Double.parseDouble(values.get("radius").strip().replace(',', '.'));
+      if (v >= 0 && v <= Waystone.MAX_RADIUS) return v;
+    } catch (NumberFormatException invalid) {
+      // reported below with the field name
+    }
+    throw new IllegalArgumentException("waystones.route-invalid-radius");
+  }
+
   private double chosenSize(Map<String, String> values) {
     String picked = values.get("size");
     if (!picked.equals(lang.text("waystones.size-custom-option")))
@@ -1235,6 +1252,18 @@ public final class Waystones implements Listener, AutoCloseable {
             lang.render("waystones.hidden"),
             n.hidden() ? hiddenLabel : shown,
             List.of(shown, hiddenLabel)));
+    var particleLabels =
+        List.of(
+            lang.text("waystones.particles-default"),
+            lang.text("waystones.particles-on"),
+            lang.text("waystones.particles-off"));
+    String particleNow =
+        particleLabels.get(
+            n.particles() == null || n.particles().isEmpty() ? 0 : n.particles().equals("on") ? 1 : 2);
+    fields.add(
+        NativeDialogs.Field.select(
+            "particles", lang.render("waystones.particles"), particleNow, particleLabels));
+    fields.add(ui.text("radius", "waystones.radius", trimNumber(n.radius()), 6));
     ui.show(
         p,
         "waystones.appearance",
@@ -1257,7 +1286,10 @@ public final class Waystones implements Listener, AutoCloseable {
                   var next =
                       n.withAppearance(
                               v.get("name"), style, chosen.item(), chosenSize(v), n.arrival())
-                          .withDiscovery(mode, cost, hiddenLabel.equals(v.get("hidden")));
+                          .withDiscovery(mode, cost, hiddenLabel.equals(v.get("hidden")))
+                          .withExtras(
+                              List.of("", "on", "off").get(Math.max(0, particleLabels.indexOf(v.get("particles")))),
+                              chosenRadius(v));
                   save(
                       p,
                       next.withArrival(clearOfModel(next, n.arrival())),
@@ -1630,7 +1662,41 @@ public final class Waystones implements Listener, AutoCloseable {
       var at = p.getLocation();
       for (var n : nearStones) {
         if (set.contains(n.id()) || !p.getWorld().getUID().equals(n.anchor().world())) continue;
-        if (at.distanceSquared(n.anchor().location()) <= limit) discover(p, n);
+        double own = n.radius() > 0 ? n.radius() * n.radius() : limit;
+        if (at.distanceSquared(n.anchor().location()) <= own) discover(p, n);
+      }
+    }
+  }
+
+  /**
+   * Once a second: a closed stone sparkles for the players who have not opened it and are close enough to see it, so
+   * it can be found from afar (2026-12-03). Per stone: "on"/"off" overrides the module default; hidden stones stay quiet.
+   */
+  private void pulseLocked() {
+    var cfg = plugin.getConfig();
+    if (!discovery() || !cfg.getBoolean("waystones.discovery.particles.enabled", true)) return;
+    Particle type;
+    try {
+      type = Particle.valueOf(cfg.getString("waystones.discovery.particles.type", "END_ROD").toUpperCase(java.util.Locale.ROOT));
+    } catch (IllegalArgumentException invalid) {
+      type = Particle.END_ROD;
+    }
+    int count = Math.max(1, Math.min(40, cfg.getInt("waystones.discovery.particles.count", 8)));
+    double range = Math.max(4, Math.min(64, cfg.getDouble("waystones.discovery.particles.range", 32)));
+    double limit = range * range;
+    boolean byDefault = true;
+    for (var p : Bukkit.getOnlinePlayers()) {
+      var set = seen.get(p.getUniqueId());
+      if (set == null || !love.authenticated(p)) continue;
+      var at = p.getLocation();
+      for (var d : nodes.values()) {
+        var n = d.value();
+        if (set.contains(n.id()) || n.hidden() || modeOf(n).equals("open")) continue;
+        boolean on = n.particles() == null || n.particles().isEmpty() ? byDefault : n.particles().equals("on");
+        if (!on || !p.getWorld().getUID().equals(n.anchor().world())) continue;
+        var spot = n.anchor().location();
+        if (at.distanceSquared(spot) > limit) continue;
+        p.spawnParticle(type, spot.add(0, 1.2 * n.factor(), 0), count, .35, .7 * n.factor(), .35, .01);
       }
     }
   }
@@ -1850,6 +1916,7 @@ public final class Waystones implements Listener, AutoCloseable {
     if (ticks % 20 == 0) {
       reconcile();
       scanNear();
+      pulseLocked();
       for (var p : Bukkit.getOnlinePlayers()) deliver(p);
     }
   }
@@ -2170,11 +2237,29 @@ public final class Waystones implements Listener, AutoCloseable {
                     e.setBillboard(Display.Billboard.CENTER);
                     e.setAlignment(TextDisplay.TextAlignment.CENTER);
                     e.setShadowed(true);
+                    // The "not opened" caption is made to be seen from afar: dark plate, bigger text, readable
+                    // through blocks (settings under waystones.discovery.label-*).
+                    boolean bright = locked && plugin.getConfig().getBoolean("waystones.discovery.label-bright", true);
                     e.setDefaultBackground(false);
-                    e.setBackgroundColor(Color.fromARGB(0));
+                    e.setBackgroundColor(
+                        bright
+                            ? Color.fromARGB(
+                                (int)
+                                    Math.max(
+                                        0,
+                                        Math.min(
+                                            255,
+                                            plugin.getConfig().getInt("waystones.discovery.label-background", 170))),
+                                0,
+                                0,
+                                0)
+                            : Color.fromARGB(0));
+                    e.setSeeThrough(bright && plugin.getConfig().getBoolean("waystones.discovery.label-see-through", true));
                     e.setLineWidth(240);
                     var tr = e.getTransformation();
-                    tr.getScale().set((float) profile.textScale());
+                    float boost =
+                        bright ? (float) plugin.getConfig().getDouble("waystones.discovery.label-scale", 1.3) : 1f;
+                    tr.getScale().set((float) profile.textScale() * boost);
                     e.setTransformation(tr);
                   },
                   n.id());

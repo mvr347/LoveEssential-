@@ -15,7 +15,9 @@ public record Waystone(
     double size,
     String activation,
     long activationCost,
-    boolean hidden) {
+    boolean hidden,
+    String particles,
+    double radius) {
   /** Largest per-stone multiplier; the render profile scale multiplies it again. */
   public static final double MAX_SIZE = 5;
 
@@ -61,6 +63,28 @@ public record Waystone(
     this(id, name, anchor, arrival, style, model, routes, size, "", 0, false);
   }
 
+  /** Stones saved before the particle and radius settings: module defaults for both. */
+  public Waystone(
+      String id,
+      String name,
+      Position anchor,
+      Position arrival,
+      String style,
+      String model,
+      List<Route> routes,
+      double size,
+      String activation,
+      long activationCost,
+      boolean hidden) {
+    this(id, name, anchor, arrival, style, model, routes, size, activation, activationCost, hidden, "", 0);
+  }
+
+  /** Particle modes of a stone: empty = module default. */
+  public static final Set<String> PARTICLE_MODES = Set.of("on", "off");
+
+  /** Largest own radius for the walk-up opening, in blocks. */
+  public static final double MAX_RADIUS = 32;
+
   /** How a player opens the stone: always open, by walking near, by a click, or for coins. */
   public static final Set<String> ACTIVATIONS = Set.of("open", "near", "click", "paid");
 
@@ -70,30 +94,39 @@ public record Waystone(
   }
 
   public Waystone withArrival(Position value) {
-    return new Waystone(id, name, anchor, value, style, model, routes, size, activation, activationCost, hidden);
+    return new Waystone(id, name, anchor, value, style, model, routes, size, activation, activationCost, hidden, particles, radius);
   }
 
   public Waystone withAnchor(Position value) {
-    return new Waystone(id, name, value, arrival, style, model, routes, size, activation, activationCost, hidden);
+    return new Waystone(id, name, value, arrival, style, model, routes, size, activation, activationCost, hidden, particles, radius);
   }
 
   public Waystone withRoutes(List<Route> value) {
-    return new Waystone(id, name, anchor, arrival, style, model, value, size, activation, activationCost, hidden);
+    return new Waystone(id, name, anchor, arrival, style, model, value, size, activation, activationCost, hidden, particles, radius);
   }
 
   public Waystone withAppearance(
       String newName, String newStyle, String newModel, double newSize, Position newArrival) {
     return new Waystone(
-        id, newName, anchor, newArrival, newStyle, newModel, routes, newSize, activation, activationCost, hidden);
+        id, newName, anchor, newArrival, newStyle, newModel, routes, newSize, activation, activationCost, hidden, particles, radius);
   }
 
   /** Discovery settings: mode (empty = module default), price for the paid mode (0 = module default), hidden until opened. */
   public Waystone withDiscovery(String newActivation, long newCost, boolean newHidden) {
     return new Waystone(
-        id, name, anchor, arrival, style, model, routes, size, newActivation, newCost, newHidden);
+        id, name, anchor, arrival, style, model, routes, size, newActivation, newCost, newHidden, particles, radius);
+  }
+
+  /** Opening visuals: particles over a closed stone (empty = module default) and its own walk-up radius (0 = default). */
+  public Waystone withExtras(String newParticles, double newRadius) {
+    return new Waystone(
+        id, name, anchor, arrival, style, model, routes, size, activation, activationCost, hidden, newParticles, newRadius);
   }
 
   public Waystone {
+    if (particles != null && !particles.isEmpty() && !PARTICLE_MODES.contains(particles))
+      throw new IllegalArgumentException("waystones.invalid");
+    if (radius < 0 || radius > MAX_RADIUS) throw new IllegalArgumentException("waystones.route-invalid-radius");
     if (activation != null && !activation.isEmpty() && !ACTIVATIONS.contains(activation))
       throw new IllegalArgumentException("waystones.invalid");
     if (activationCost < 0 || activationCost > 1_000_000_000L)
