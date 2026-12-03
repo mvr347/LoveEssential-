@@ -104,6 +104,12 @@ messages:
     act-paid: Заплатить монетами
     activation-cost: <gold>Цена открытия в монетах (0 — по умолчанию модуля)
     route-invalid-act_cost: '<red>Цена открытия: целое число от 0 до 1 000 000 000.'
+    particles: <gold>Частицы над закрытым столбом
+    particles-default: По умолчанию модуля
+    particles-on: Включены
+    particles-off: Выключены
+    radius: <gold>Радиус открытия «Подойти близко», в блоках (0 — по умолчанию модуля, до 32)
+    route-invalid-radius: '<red>Радиус: число от 0 до 32.'
     hidden: <gold>Закрытый столб в меню
     hidden-shown: Показывать серым
     hidden-hidden: Скрывать, пока не открыт
@@ -128,6 +134,19 @@ discovery:
     click: '· ПКМ — открыть'
     paid: '· ПКМ — открыть за <cost>'
     open: ''
+  # 2026-12-03: подпись закрытого столба была слабо видна (серый мелкий текст без фона). Теперь она крупнее
+  # (label-scale), на тёмной плашке (label-background, 0 - прозрачная, 255 - непрозрачная) и читается сквозь блоки
+  # (label-see-through); label-bright: false возвращает прежний вид. Закрытый столб ещё и искрится для тех, кто его не
+  # открыл: тип частицы, число частиц за раз и дальность, на которой их видно (чтобы не нагружать клиентов).
+  label-bright: true
+  label-scale: 1.3
+  label-background: 170
+  label-see-through: true
+  particles:
+    enabled: true
+    type: END_ROD
+    count: 8
+    range: 32
   locked-title: '<gray><name> <dark_gray>· <red>не открыт'
   locked-lore:
   - '<gray>Найдите этот столб и откройте его, чтобы пользоваться им.'

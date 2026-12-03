@@ -323,7 +323,21 @@ class WaystonesIntegrationTest {
     assertNotEquals(stone.anchor().y(), box.getLocation().getY());
     assertEquals(3, box.getInteractionWidth(), 1e-6);
     assertEquals(4.5, box.getInteractionHeight(), 1e-6);
-    assertEquals(.5, text.getTransformation().getScale().x(), 1e-6);
+    // Two labels share the spot: the open one keeps the profile's size, the "not opened" one is boosted (x1.3 by default).
+    var key = new org.bukkit.NamespacedKey(plugin, "waystone");
+    var scales =
+        world.getEntitiesByClass(org.bukkit.entity.TextDisplay.class).stream()
+            .filter(
+                e ->
+                    "1".equals(
+                        e.getPersistentDataContainer()
+                            .get(key, org.bukkit.persistence.PersistentDataType.STRING)))
+            .map(e -> (double) e.getTransformation().getScale().x())
+            .sorted()
+            .toList();
+    assertEquals(2, scales.size());
+    assertEquals(.5, scales.get(0), 1e-6);
+    assertEquals(.65, scales.get(1), 1e-6);
   }
 
   @Test
