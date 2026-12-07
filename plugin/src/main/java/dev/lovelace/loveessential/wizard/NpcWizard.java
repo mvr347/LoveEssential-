@@ -194,6 +194,8 @@ public final class NpcWizard implements Listener, AutoCloseable {
   private static final class Working {
     NpcDraft draft;
     long revision;
+    /** Storage id of this draft: one record per admin and edited NPC ("uuid:npcId", "uuid:new"). */
+    final String key;
     boolean busy, recording;
     /** The stored NPC this edit started from; null when unknown (then a revision drift stays a conflict). */
     NpcDefinition base;
@@ -201,9 +203,10 @@ public final class NpcWizard implements Listener, AutoCloseable {
     CompletableFuture<Long> autosave = CompletableFuture.completedFuture(0L), rawSave = autosave;
     final Deque<Route> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
 
-    Working(NpcDraft d, long r) {
+    Working(NpcDraft d, long r, String key) {
       draft = d;
       revision = r;
+      this.key = key;
       lastSaved = r == 0 ? null : d;
       autosave = CompletableFuture.completedFuture(r);
       rawSave = autosave;
@@ -358,9 +361,49 @@ public final class NpcWizard implements Listener, AutoCloseable {
     createNew(p, id);
   }
 
+  private static final String NEW = "new";
+
+  private static String draftKey(UUID player, String target) {
+    return player + ":" + target;
+  }
+
   /**
-   * Starts a new NPC. A leftover draft (often an abandoned edit of another NPC) used to block this
-   * with "draft already open" and no way out; now the player is asked to replace it.
+   * Loads the draft of one edit target ("new" or an NPC id). The single per-admin draft that older
+   * versions kept is adopted once when it belongs to this target, then removed.
+   */
+  private CompletableFuture<Optional<SqliteStore.Document<NpcDraft>>> loadDraft(
+      Player p, String target) {
+    String legacy = p.getUniqueId().toString();
+    String key = draftKey(p.getUniqueId(), target);
+    return store
+        .get("draft", key, NpcDraft.class)
+        .thenCompose(
+            found -> {
+              if (found.isPresent()) return CompletableFuture.completedFuture(found);
+              return store
+                  .get("draft", legacy, NpcDraft.class)
+                  .thenCompose(
+                      old -> {
+                        if (old.isEmpty()) return CompletableFuture.completedFuture(found);
+                        var npc = old.get().value().npc();
+                        boolean mine = NEW.equals(target) ? npc.revision() == 0 : npc.id().equals(target);
+                        if (!mine) return CompletableFuture.completedFuture(found);
+                        // Revision 0 makes the first autosave create the per-NPC record.
+                        return store
+                            .delete("draft", legacy, old.get().revision(), legacy)
+                            .handle(
+                                (v, error) ->
+                                    error != null
+                                        ? found
+                                        : Optional.of(
+                                            new SqliteStore.Document<>(key, 0L, old.get().value())));
+                      });
+            });
+  }
+
+  /**
+   * Starts a new NPC. A leftover "new NPC" draft asks before being replaced; a draft of another
+   * NPC is simply parked (it stays stored under its own key).
    */
   public void createNew(Player p, String id) {
     if (!permitted(p)) return;
@@ -374,15 +417,19 @@ public final class NpcWizard implements Listener, AutoCloseable {
     askReplace(p, start, start);
   }
 
-  /** Runs {@code free} at once when the player has no draft, otherwise asks before dropping it. */
+  /** Runs {@code free} at once when no "new NPC" draft exists, otherwise asks before dropping it. */
   private void askReplace(Player p, Runnable free, Runnable replaced) {
-    if (sessions.containsKey(p.getUniqueId())) {
-      confirmReplace(p, replaced);
+    var active = sessions.get(p.getUniqueId());
+    if (active != null) {
+      if (active.key.endsWith(":" + NEW)) {
+        confirmReplace(p, replaced);
+        return;
+      }
+      park(p, active, () -> askReplace(p, free, replaced));
       return;
     }
     if (!loading.add(p.getUniqueId())) return;
-    store
-        .get("draft", p.getUniqueId().toString(), NpcDraft.class)
+    loadDraft(p, NEW)
         .whenComplete(
             (saved, error) ->
                 main.execute(
@@ -399,13 +446,49 @@ public final class NpcWizard implements Listener, AutoCloseable {
                       }
                       sessions.put(
                           p.getUniqueId(),
-                          new Working(saved.get().value(), saved.get().revision()));
+                          new Working(
+                              saved.get().value(),
+                              saved.get().revision(),
+                              draftKey(p.getUniqueId(), NEW)));
                       confirmReplace(p, replaced);
                     }));
   }
 
   private void confirmReplace(Player p, Runnable replaced) {
     confirm(p, "common.replace-draft", () -> dropDraft(p, replaced), () -> show(p));
+  }
+
+  /** Saves the active draft under its own key and frees the session so another NPC can open. */
+  private void park(Player p, Working w, Runnable next) {
+    if (w.busy) throw new IllegalArgumentException("wizard.busy");
+    prompts.remove(p.getUniqueId());
+    npcs.removePreview(p);
+    // An untouched copy of the stored NPC is not worth a record: drop it instead of parking it.
+    boolean pristine =
+        w.base != null && w.draft.npc().equals(w.base) && w.draft.texts().isEmpty();
+    CompletableFuture<?> saved =
+        pristine
+            ? w.rawSave
+                .handle((revision, failed) -> failed == null ? revision : w.revision)
+                .thenCompose(
+                    revision ->
+                        revision == 0
+                            ? CompletableFuture.completedFuture(null)
+                            : store.delete(
+                                "draft", w.key, revision, p.getUniqueId().toString()))
+            : saveOnExit(p.getUniqueId(), w);
+    saved.whenComplete(
+            (v, error) ->
+                main.execute(
+                    () -> {
+                      if (!p.isOnline()) return;
+                      if (error != null) {
+                        lang.send(p, "errors.storage");
+                        return;
+                      }
+                      sessions.remove(p.getUniqueId(), w);
+                      next.run();
+                    }));
   }
 
   public void open(Player p) {
@@ -416,8 +499,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
       return;
     }
     if (!loading.add(p.getUniqueId())) return;
-    store
-        .get("draft", p.getUniqueId().toString(), NpcDraft.class)
+    loadDraft(p, NEW)
         .whenComplete(
             (saved, error) ->
                 main.execute(
@@ -428,15 +510,17 @@ public final class NpcWizard implements Listener, AutoCloseable {
                         lang.send(p, "errors.storage");
                         return;
                       }
+                      String key = draftKey(p.getUniqueId(), NEW);
                       var w =
                           saved
-                              .map(d -> new Working(d.value(), d.revision()))
+                              .map(d -> new Working(d.value(), d.revision(), key))
                               .orElseGet(
                                   () ->
                                       new Working(
                                           NpcDraft.create(
                                               p.getUniqueId(), Position.of(p.getLocation())),
-                                          0));
+                                          0,
+                                          key));
                       sessions.put(p.getUniqueId(), w);
                       String create = createIds.remove(p.getUniqueId());
                       if (create != null) {
@@ -455,6 +539,12 @@ public final class NpcWizard implements Listener, AutoCloseable {
     return sessions.containsKey(p.getUniqueId());
   }
 
+  /** Id of the NPC whose draft is open for this player, or null when no draft is open. */
+  public String editingId(Player p) {
+    var w = sessions.get(p.getUniqueId());
+    return w == null ? null : w.draft.npc().id();
+  }
+
   public void edit(Player p, String id, int page) {
     if (!permitted(p)) return;
     var n = npcs.get(id).orElseThrow(() -> new IllegalArgumentException("errors.not-found"));
@@ -465,12 +555,12 @@ public final class NpcWizard implements Listener, AutoCloseable {
         show(p);
         return;
       }
-      confirmReplace(p, () -> edit(p, id, page));
+      // Another NPC's draft stays stored; this one opens with its own draft, if it has any.
+      park(p, existing, () -> edit(p, id, page));
       return;
     }
     if (!loading.add(p.getUniqueId())) return;
-    store
-        .get("draft", p.getUniqueId().toString(), NpcDraft.class)
+    loadDraft(p, id)
         .whenComplete(
             (saved, error) ->
                 main.execute(
@@ -481,23 +571,15 @@ public final class NpcWizard implements Listener, AutoCloseable {
                         lang.send(p, "errors.storage");
                         return;
                       }
-                      if (saved.isPresent() && !saved.get().value().npc().id().equals(id)) {
-                        sessions.put(
-                            p.getUniqueId(),
-                            new Working(saved.get().value(), saved.get().revision()));
-                        confirmReplace(p, () -> edit(p, id, page));
-                        return;
-                      }
-                      sessions.put(
-                          p.getUniqueId(),
+                      String key = draftKey(p.getUniqueId(), id);
+                      var w =
                           saved
-                              .map(d -> new Working(d.value(), d.revision()))
-                              .orElseGet(() -> new Working(new NpcDraft(n, 0, Map.of()), 0)));
+                              .map(d -> new Working(d.value(), d.revision(), key))
+                              .orElseGet(() -> new Working(new NpcDraft(n, 0, Map.of()), 0, key));
                       // The draft is based on the stored NPC only while their revisions agree.
-                      if (sessions.get(p.getUniqueId()).draft.npc().revision() == n.revision())
-                        sessions.get(p.getUniqueId()).base = n;
-                      sessions.get(p.getUniqueId()).draft =
-                          sessions.get(p.getUniqueId()).draft.step(page);
+                      if (w.draft.npc().revision() == n.revision()) w.base = n;
+                      w.draft = w.draft.step(page);
+                      sessions.put(p.getUniqueId(), w);
                       show(p);
                     }));
   }
@@ -507,8 +589,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     if (sessions.containsKey(p.getUniqueId()))
       throw new IllegalArgumentException("wizard.existing-draft");
     if (!loading.add(p.getUniqueId())) return;
-    store
-        .get("draft", p.getUniqueId().toString(), NpcDraft.class)
+    loadDraft(p, NEW)
         .whenComplete(
             (existing, error) ->
                 main.execute(
@@ -523,7 +604,9 @@ public final class NpcWizard implements Listener, AutoCloseable {
                         lang.send(p, "wizard.existing-draft");
                         return;
                       }
-                      sessions.put(p.getUniqueId(), new Working(draft, 0));
+                      sessions.put(
+                          p.getUniqueId(),
+                          new Working(draft, 0, draftKey(p.getUniqueId(), NEW)));
                       show(p);
                     }));
   }
@@ -897,8 +980,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     var completion = new CompletableFuture<Long>();
     w.autosave = completion;
     w.rawSave =
-        store.save(
-            "draft", p.getUniqueId().toString(), w.revision, snapshot, p.getUniqueId().toString());
+        store.save("draft", w.key, w.revision, snapshot, p.getUniqueId().toString());
     w.rawSave.whenComplete(
         (revision, error) ->
             main.execute(
@@ -922,7 +1004,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     return w.rawSave
         .handle((revision, error) -> error == null ? revision : w.revision)
         .thenCompose(
-            revision -> store.save("draft", id.toString(), revision, snapshot, id.toString()));
+            revision -> store.save("draft", w.key, revision, snapshot, id.toString()));
   }
 
   public void save(Player p) {
@@ -931,7 +1013,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     w.busy = true;
     var snapshot = w.draft;
     store
-        .save("draft", p.getUniqueId().toString(), w.revision, snapshot, p.getUniqueId().toString())
+        .save("draft", w.key, w.revision, snapshot, p.getUniqueId().toString())
         .whenComplete(
             (rev, error) ->
                 main.execute(
@@ -963,8 +1045,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     CompletableFuture<?> result =
         w.revision == 0
             ? CompletableFuture.completedFuture(null)
-            : store.delete(
-                "draft", p.getUniqueId().toString(), w.revision, p.getUniqueId().toString());
+            : store.delete("draft", w.key, w.revision, p.getUniqueId().toString());
     result.whenComplete(
         (v, error) ->
             main.execute(

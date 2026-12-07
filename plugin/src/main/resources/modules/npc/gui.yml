@@ -523,10 +523,10 @@ messages:
     - <gray>/npc new <имя> [--skin <ник>] [--type <тип>] — создать и сразу опубликовать NPC на вашем месте
     - <gray>/npc create — создать NPC через мастер; /npc clone [номер] — копия
     - <gray>/npc rename [номер] <имя> — переименовать; &-цвета работают
-    - <gray>/npc move [номер] — переставить NPC на ваше место
+    - <gray>/npc here [номер] — привести NPC к себе (или /npc move); если открыт черновик этого NPC, меняется его точка появления
     - <gray>/npc edit|skin|schedule|enable|disable|debug|export [номер] — по номеру или выбранный NPC
     - <gray>/npc delete [номер] — запрос удаления; подтвердите или отмените кнопкой в чате
-    - <gray>/npc set <параметр> <значение>; /npc here; /npc page <шаг>
+    - <gray>/npc set <параметр> <значение>; /npc page <шаг> — только в открытом черновике (/npc wizard)
     - <gray>/npc path add|mode|point|remove|move|record|tool|show|undo|redo
     - <gray>/npc dialog node|answer|start|answer-condition|answer-actions
     - <gray>/npc save; /npc publish; /npc preview
@@ -544,8 +544,9 @@ messages:
     default-name: <gold>Персонаж
     entry: <gold><id> <gray>· <type> · ревизия <revision>
     debug: '<gray>Состояние: <state>'
-    selected: '<gray>Выбран NPC <name> <dark_gray>· <gray>№<id> · <state>'
-    info: '<gray>NPC <name> <dark_gray>· <gray>№<id> · <state>'
+    # 2026-12-07: короткий заголовок «ник NPC, номер, состояние»: подробности идут отдельным блоком ниже, кнопки сразу подставляют номер NPC.
+    selected: '<green>Выбран NPC <name> <dark_gray>(№<id>, <state>)'
+    info: '<gold>NPC <name> <dark_gray>(№<id>, <state>)'
     state-enabled: Включён
     state-disabled: Выключен
     deselected: '<gray>Выбор NPC снят.'
@@ -558,7 +559,7 @@ messages:
       world: в мире
     list-header: '<gold>NPC <dark_gray>· <gray>фильтр: <white><filter> <dark_gray>· <gray>найдено <white><count> <dark_gray>· <gray>страница <white><page><dark_gray>/<white><pages>'
     list-line: '<gold>№<id> <name> <dark_gray>· <gray><world> <x> <y> <z> <dark_gray>· <gray><state> <dark_gray>· <gray><distance> '
-    info-details: '<gray>Тип <white><type> <dark_gray>· <gray>мир <white><world> <x> <y> <z> <dark_gray>· <gray>точек маршрута <white><points> <dark_gray>· <gray>узлов диалога <white><nodes> <dark_gray>· <gray>ревизия <white><revision>'
+    info-details: '<dark_gray>▪ <gray>ID: <white>№<id><newline><dark_gray>▪ <gray>Тип: <white><type><newline><dark_gray>▪ <gray>Мир: <white><world><newline><dark_gray>▪ <gray>XYZ: <white><x> <y> <z><newline><dark_gray>▪ <gray>Маршрут: <white><points> <gray>точек <dark_gray>· <gray>диалог: <white><nodes> <gray>узлов <dark_gray>· <gray>ревизия <white><revision>'
     # 2026-11-22: меню списка NPC (/le npc): карточки с кликами ЛКМ/ПКМ/Shift, фильтр и сортировка в шапке по gui_gen v2.1.
     card-place: '<gray>Мир <white><world> <x> <y> <z>'
     card-parts: '<gray>Тип <white><type><gray>, точек маршрута <white><points><gray>, реплик <white><nodes>'
@@ -638,7 +639,7 @@ messages:
       edit: '<gold>[Изменить] '
       edit-hover: '<gray>Открыть редактор этого NPC.'
       rename: '<yellow>[Переименовать] '
-      rename-hover: '<gray>Вставить команду. Допишите новое имя выбранного NPC.'
+      rename-hover: '<gray>Вставит команду с номером NPC: допишите новое имя. Цвета: &e или <yellow>.'
       skin: '<aqua>[Скин] '
       skin-hover: '<gray>Открыть настройки внешнего вида этого NPC.'
       path: '<aqua>[Путь] '
