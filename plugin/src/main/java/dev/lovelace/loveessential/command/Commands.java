@@ -422,7 +422,24 @@ public final class Commands implements CommandExecutor, TabCompleter {
         }
         wizard.set(p, args[1], String.join(" ", slice(args, 2)));
       }
-      case "here", "сюда" -> wizard.spawnHere(p);
+      case "here", "сюда" -> {
+        permission(p, "edit");
+        // /npc here [NPC]: brings the selected (or looked-at) NPC to the player; only the NPC whose draft is open is moved in
+        // the draft instead, so it never answers "open /npc wizard" to someone who just wants an NPC next to them
+        String active = wizard.editingId(p);
+        NpcDefinition target = null;
+        try {
+          target = npcSelection.target(p, args.length > 1 ? args[1] : null);
+        } catch (IllegalArgumentException noTarget) {
+          if (active == null) throw noTarget;
+        }
+        if (target == null || target.id().equals(active)) {
+          wizard.spawnHere(p);
+          lang.send(p, "wizard.changed", Map.of("field", "spawn"));
+        } else {
+          npcMoveHere(p, target);
+        }
+      }
       case "page", "шаг" -> {
         if (args.length < 2 || !args[1].matches("[0-9]{1,2}")) {
           usage(p, "/npc page <номер шага>");
@@ -546,10 +563,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
       }
       case "move", "переместить" -> {
         permission(p, "edit");
-        var n = npcSelection.target(p, args.length > 1 ? args[1] : null);
-        if (!love.territorialAccess(p, p.getLocation())) throw new IllegalArgumentException("errors.territory");
-        var moved = n.withSpawn(Position.of(p.getLocation()));
-        complete(p, npcs.save(moved, n.revision(), p.getUniqueId().toString()), "npc.moved");
+        npcMoveHere(p, npcSelection.target(p, args.length > 1 ? args[1] : null));
       }
       case "place", "места", "точка" -> {
         permission(p, "edit");
@@ -621,6 +635,12 @@ public final class Commands implements CommandExecutor, TabCompleter {
       }
       default -> lang.send(p, "help.npc-commands");
     }
+  }
+
+  private void npcMoveHere(Player p, NpcDefinition n) {
+    if (!love.territorialAccess(p, p.getLocation())) throw new IllegalArgumentException("errors.territory");
+    var moved = n.withSpawn(Position.of(p.getLocation()));
+    complete(p, npcs.save(moved, n.revision(), p.getUniqueId().toString()), "npc.moved");
   }
 
   /**
@@ -847,8 +867,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
     String number = variables.get("id");
     if (player.hasPermission("loveessential.npc.edit")) {
       buttons = buttons.append(npcButton("npc.buttons.edit", "/npc edit " + number, false));
-      if (npcSelection.selected(player, npc.id()))
-        buttons = buttons.append(npcButton("npc.buttons.rename", "/npc rename ", true));
+      buttons = buttons.append(npcButton("npc.buttons.rename", "/npc rename " + number + " ", true));
       buttons = buttons.append(npcButton("npc.buttons.skin", "/npc skin " + number, false));
     }
     if (player.hasPermission("loveessential.npc.path") && player.hasPermission("loveessential.npc.edit"))
