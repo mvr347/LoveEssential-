@@ -1219,8 +1219,7 @@ class PluginLifecycleTest {
     assertLayout(p);
     assertTrue(itemNamed(p, "Шлем") >= 0);
     assertTrue(itemNamed(p, "Ботинки") >= 0);
-    click(p, 51); // Back to the editor
-    for (int i = 0; i < 2; i++) click(p, 4);
+    server.dispatchCommand(p, "npc page 4"); // back to the editor, on Поведение
     assertLayout(p);
     int movement = itemNamed(p, "Движение:");
     var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();

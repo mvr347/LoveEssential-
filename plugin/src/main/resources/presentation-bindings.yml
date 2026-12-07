@@ -1761,6 +1761,10 @@ bindings:
   path: menus.gui-wizard-title.labels.wizard.fields.skin
 - module: npc
   file: gui.yml
+  key: wizard.fields.equipment
+  path: menus.gui-wizard-title.labels.wizard.fields.equipment
+- module: npc
+  file: gui.yml
   key: wizard.fields.helmet
   path: menus.gui-wizard-title.labels.wizard.fields.helmet
 - module: npc
@@ -2563,6 +2567,10 @@ bindings:
   file: gui.yml
   key: npc-help.fields.skin
   path: menus.gui-wizard-title.labels.npc-help.fields.skin
+- module: npc
+  file: gui.yml
+  key: npc-help.fields.equipment
+  path: menus.gui-wizard-title.labels.npc-help.fields.equipment
 - module: npc
   file: gui.yml
   key: npc-help.fields.helmet
