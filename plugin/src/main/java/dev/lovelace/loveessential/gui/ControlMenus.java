@@ -3264,6 +3264,8 @@ public final class ControlMenus implements Listener, AutoCloseable {
     achievementSort.remove(e.getPlayer().getUniqueId());
     displayFilter.remove(e.getPlayer().getUniqueId());
     displaySort.remove(e.getPlayer().getUniqueId());
+    npcFilter.remove(e.getPlayer().getUniqueId());
+    npcSort.remove(e.getPlayer().getUniqueId());
   }
 
   public void close() {
