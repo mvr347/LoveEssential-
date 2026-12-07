@@ -365,10 +365,11 @@ class NpcSelectedCommandsTest {
     var violations = new ArrayList<>(dev.lovelace.loveessential.gui.GuiRules.violations(inventory, false));
     violations.addAll(dev.lovelace.loveessential.gui.GuiRules.unresolvedText(inventory));
     assertTrue(violations.isEmpty(), violations.toString());
-    // two NPCs: two cards in the first work-zone slots, named with their number and no middle dot
+    // two NPCs: two cards in the first work-zone slots, named with the NPC's name; the number is the ID line of the lore
     var first = PlainTextComponentSerializer.plainText().serialize(inventory.getItem(19).getItemMeta().displayName());
-    assertTrue(first.startsWith("№"), first);
     assertFalse(first.contains("·"), first);
+    var firstLore = inventory.getItem(19).getItemMeta().lore().stream().map(PlainTextComponentSerializer.plainText()::serialize).toList();
+    assertTrue(firstLore.stream().anyMatch(line -> line.startsWith("ID: №")), firstLore.toString());
     assertNotNull(inventory.getItem(20));
   }
 

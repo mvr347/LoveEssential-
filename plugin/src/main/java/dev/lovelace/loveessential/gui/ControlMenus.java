@@ -1697,7 +1697,17 @@ public final class ControlMenus implements Listener, AutoCloseable {
     ALL,
     ENABLED,
     DISABLED,
-    WORLD
+    WORLD,
+    /** Created by admins (the owner is a player). */
+    OWN,
+    /** Created by other plugins through the API (the nil-UUID owner). */
+    PLUGIN
+  }
+
+  private static final UUID PLUGIN_OWNER = new UUID(0, 0);
+
+  private static boolean pluginNpc(NpcDefinition n) {
+    return PLUGIN_OWNER.equals(n.owner());
   }
 
   private enum NpcSort {
@@ -1719,6 +1729,8 @@ public final class ControlMenus implements Listener, AutoCloseable {
       case ENABLED -> n.enabled();
       case DISABLED -> !n.enabled();
       case WORLD -> npcs.livePosition(n, p).world().equals(here.getWorld().getUID());
+      case OWN -> !pluginNpc(n);
+      case PLUGIN -> pluginNpc(n);
     }).toList());
     java.util.function.ToDoubleFunction<NpcDefinition> away = n -> {
       var s0 = npcs.livePosition(n, p);
@@ -1779,21 +1791,7 @@ public final class ControlMenus implements Listener, AutoCloseable {
     // A fixed grid: cards keep their slots when a filter leaves fewer of them.
     for (int i = from; i < to; i++) {
       var n = list.get(i);
-      int number = npcs.number(n.id());
-      var spawn = npcs.livePosition(n, p);
-      var world = Bukkit.getWorld(spawn.world());
-      var details = new HashMap<String, String>();
-      details.put("type", n.entityType());
-      details.put("world", world == null ? "?" : world.getName());
-      details.put("x", Integer.toString((int) Math.floor(spawn.x())));
-      details.put("y", Integer.toString((int) Math.floor(spawn.y())));
-      details.put("z", Integer.toString((int) Math.floor(spawn.z())));
-      details.put("points", Integer.toString(n.route() == null ? 0 : n.route().points().size()));
-      details.put("nodes", Integer.toString(n.dialog() == null ? 0 : n.dialog().nodes().size()));
-      var lore = new ArrayList<Component>();
-      lore.add(lang.render(n.enabled() ? "gui.enabled" : "gui.disabled"));
-      lore.add(lang.renderText(lang.text("npc.card-place"), details));
-      lore.add(lang.renderText(lang.text("npc.card-parts"), details));
+      var lore = npcCardLore(p, n, filter != NpcFilter.PLUGIN);
       lore.add(lang.render("gui.separator"));
       // a player who may only view the list is not offered the editor
       if (canEdit) lore.add(lang.render("npc.card-click-edit"));
@@ -1801,13 +1799,10 @@ public final class ControlMenus implements Listener, AutoCloseable {
       if (p.hasPermission("loveessential.npc.teleport")) lore.add(lang.render("npc.card-click-tp"));
       if (p.hasPermission("loveessential.npc.publish")) lore.add(lang.render("npc.card-click-toggle"));
       int pageNow = actual;
-      entry(
+      card(
           m,
           MenuStyle.CONTENT[i - from],
-          Material.PLAYER_HEAD,
-          Component.text("№" + number + " ", net.kyori.adventure.text.format.NamedTextColor.GRAY)
-              .append(lang.render(n.nameKey())),
-          lore,
+          npcHead(n, lang.render(n.nameKey()), lore),
           click -> {
             switch (click) {
               case LEFT -> {
@@ -1822,6 +1817,63 @@ public final class ControlMenus implements Listener, AutoCloseable {
     }
     navigation(m, p, actual, list.size(), capacity, n -> npcList(p, n), () -> home(p));
     MenuStyle.open(p, m.inventory);
+  }
+
+  /** Card lore shared by the list and the action menu: ID, who made it, entity type, place and what is set up. */
+  private List<Component> npcCardLore(Player p, NpcDefinition n, boolean showServer) {
+    var spawn = npcs.livePosition(n, p);
+    var world = Bukkit.getWorld(spawn.world());
+    var details = new HashMap<String, String>();
+    details.put("id", Integer.toString(npcs.number(n.id())));
+    details.put("type", n.entityType() == null || n.entityType().isBlank() ? lang.text("npc.card-no-type") : n.entityType());
+    details.put("world", world == null ? "?" : world.getName());
+    details.put("x", Integer.toString((int) Math.floor(spawn.x())));
+    details.put("y", Integer.toString((int) Math.floor(spawn.y())));
+    details.put("z", Integer.toString((int) Math.floor(spawn.z())));
+    details.put("points", Integer.toString(n.route() == null ? 0 : n.route().points().size()));
+    details.put("nodes", Integer.toString(n.dialog() == null ? 0 : n.dialog().nodes().size()));
+    var lore = new ArrayList<Component>();
+    lore.add(lang.renderText(lang.text("npc.card-id"), details));
+    if (showServer && pluginNpc(n)) lore.add(lang.render("npc.card-server"));
+    lore.add(lang.renderText(lang.text("npc.card-type"), details));
+    lore.add(lang.renderText(lang.text("npc.card-xyz"), details));
+    lore.add(lang.renderText(lang.text("npc.card-world"), details));
+    lore.add(lang.render(n.enabled() ? "gui.enabled" : "gui.disabled"));
+    lore.add(lang.renderText(lang.text("npc.card-parts"), details));
+    return lore;
+  }
+
+  /**
+   * A player head wearing the NPC's own skin: the stored texture when the skin came from a plugin, the profile name otherwise
+   * (the client resolves it, so nothing blocks here). An NPC without a skin keeps the plain head.
+   */
+  private ItemStack npcHead(NpcDefinition n, Component title, List<Component> lore) {
+    var item = MenuStyle.item(Material.PLAYER_HEAD, title, lore);
+    var settings = n.settings();
+    String value = settings.getOrDefault("skin-value", "");
+    String signature = settings.getOrDefault("skin-signature", "");
+    String name = settings.getOrDefault("skin", "");
+    if (value.isBlank() && (name.isBlank() || name.equals("-"))) return item;
+    try {
+      var meta = (org.bukkit.inventory.meta.SkullMeta) item.getItemMeta();
+      com.destroystokyo.paper.profile.PlayerProfile profile;
+      if (!value.isBlank()) {
+        profile = Bukkit.createProfile(UUID.nameUUIDFromBytes(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "LoveNpc");
+        profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", value, signature.isBlank() ? null : signature));
+      } else {
+        profile = name.matches("[0-9a-fA-F-]{32,36}") ? Bukkit.createProfile(UUID.fromString(name.length() == 32 ? name.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5") : name)) : Bukkit.createProfile(name);
+      }
+      meta.setPlayerProfile(profile);
+      item.setItemMeta(meta);
+    } catch (RuntimeException invalidSkin) {
+      // a malformed stored skin must not break the whole list: the plain head stays
+    }
+    return item;
+  }
+
+  private void card(Menu m, int slot, ItemStack item, Consumer<ClickType> click) {
+    m.inventory.setItem(slot, item);
+    m.actions.put(slot, click);
   }
 
   private void npcTeleportFromMenu(Player p, NpcDefinition n) {
@@ -1882,38 +1934,20 @@ public final class ControlMenus implements Listener, AutoCloseable {
           () -> npcActions(p, id, returnPage),
           who -> plugin.module("npc") && who.hasPermission("loveessential.npc.delete"),
           "№" + number)});
+    // The actions are the content of this menu (work zone, centred); the NPC itself is the menu head in slot 0.
     for (int i = 0; i < slots.size(); i++) {
       @SuppressWarnings("unchecked")
       var click = (Consumer<ClickType>) slots.get(i)[2];
-      put(m, MenuStyle.headerSlot(i, slots.size()), (Material) slots.get(i)[0], (String) slots.get(i)[1], "gui.click.run", click);
+      put(m, MenuStyle.slot(i, slots.size()), (Material) slots.get(i)[0], (String) slots.get(i)[1], "gui.click.run", click);
     }
-    var spawn = npcs.livePosition(n, p);
-    var world = Bukkit.getWorld(spawn.world());
-    var details = new HashMap<String, String>();
-    details.put("type", n.entityType());
-    details.put("world", world == null ? "?" : world.getName());
-    details.put("x", Integer.toString((int) Math.floor(spawn.x())));
-    details.put("y", Integer.toString((int) Math.floor(spawn.y())));
-    details.put("z", Integer.toString((int) Math.floor(spawn.z())));
-    details.put("points", Integer.toString(n.route() == null ? 0 : n.route().points().size()));
-    details.put("nodes", Integer.toString(n.dialog() == null ? 0 : n.dialog().nodes().size()));
-    var cardLore = new ArrayList<Component>(List.of(
-        lang.render(n.enabled() ? "gui.enabled" : "gui.disabled"),
-        lang.renderText(lang.text("npc.card-place"), details),
-        lang.renderText(lang.text("npc.card-parts"), details)));
+    var cardLore = npcCardLore(p, n, true);
     if (mayEdit) {
       cardLore.add(lang.render("gui.separator"));
       cardLore.add(lang.render("npc.card-click-edit"));
     }
-    entry(
-        m,
-        22,
-        Material.PLAYER_HEAD,
-        Component.text("№" + number + " ", net.kyori.adventure.text.format.NamedTextColor.GRAY).append(lang.render(n.nameKey())),
-        cardLore,
-        click -> {
-          if (click == ClickType.LEFT && mayEdit) wizard.edit(p, n.id());
-        });
+    card(m, 0, npcHead(n, lang.render(n.nameKey()), cardLore), click -> {
+      if (click == ClickType.LEFT && mayEdit) wizard.edit(p, n.id());
+    });
     put(m, 51, Material.ARROW, "common.back", "gui.click.open", c -> back.run());
     put(m, 52, Material.BARRIER, "gui.close", "gui.click.close", c -> p.closeInventory());
     MenuStyle.open(p, m.inventory);

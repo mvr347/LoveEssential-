@@ -141,6 +141,7 @@ menus:
           type: <gold>Тип сущности
           spawn: <gold>Появление — текущая позиция
           skin: <gold>Скин — имя или UUID
+          equipment: <gold>Экипировка
           helmet: <gold>Шлем
           chestplate: <gold>Нагрудник
           leggings: <gold>Поножи
@@ -289,6 +290,7 @@ menus:
           type: <gray>Модель сущности Minecraft. MANNEQUIN поддерживает скин игрока; возможности других моделей отличаются.
           spawn: <gray>Нажмите, чтобы NPC появлялся в вашей текущей позиции. Проверяется безопасность и территория.
           skin: <gray>Имя или UUID владельца скина для MANNEQUIN. «-» убирает выбранный скин.
+          equipment: <gray>Шлем, нагрудник, поножи, ботинки и предметы в руках: каждый выбирается в отдельном мини-меню.
           helmet: <gray>Материал предмета на голове NPC. AIR убирает предмет.
           chestplate: <gray>Материал нагрудника. AIR убирает предмет.
           leggings: <gray>Материал поножей. AIR убирает предмет.
@@ -437,12 +439,19 @@ navigation:
     texture: 3ed1aba73f639f4bc42bd48196c715197be2712c3b962c97ebf9e9ed8efa025
 messages:
   wizard:
+    # 2026-12-07: семь вкладок разделов заменены одной кнопкой в шапке (ЛКМ вперёд, ПКМ назад): по gui_gen в шапке не больше шести кнопок управления, а вкладки лишь дублировали друг друга.
+    section-title: '<gold>Раздел <dark_gray>| <yellow><name>'
+    section-options: '<dark_gray>▪ <gray>Разделы:'
+    section-current: '  <green>▶ <name>'
+    section-other: '    <gray><name>'
+    section-next: '<green>ЛКМ <dark_gray>— <gray>следующий раздел'
+    section-previous: '<gold>ПКМ <dark_gray>— <gray>предыдущий раздел'
     quick:
       current: <green>Открытый раздел
       section: <yellow>Нажмите, чтобы сразу открыть раздел
       preview: <aqua>Предпросмотр NPC
       here: <gold>Переместить к себе
-      rename: <gold>Изменить имя
+      rename: <gold>Имя
       disable: <yellow>Выключить NPC в черновике
       enable: <green>Включить NPC в черновике
       save: <green>Сохранить черновик
@@ -561,7 +570,12 @@ messages:
     list-line: '<gold>№<id> <name> <dark_gray>· <gray><world> <x> <y> <z> <dark_gray>· <gray><state> <dark_gray>· <gray><distance> '
     info-details: '<dark_gray>▪ <gray>ID: <white>№<id><newline><dark_gray>▪ <gray>Тип: <white><type><newline><dark_gray>▪ <gray>Мир: <white><world><newline><dark_gray>▪ <gray>XYZ: <white><x> <y> <z><newline><dark_gray>▪ <gray>Маршрут: <white><points> <gray>точек <dark_gray>· <gray>диалог: <white><nodes> <gray>узлов <dark_gray>· <gray>ревизия <white><revision>'
     # 2026-11-22: меню списка NPC (/le npc): карточки с кликами ЛКМ/ПКМ/Shift, фильтр и сортировка в шапке по gui_gen v2.1.
-    card-place: '<gray>Мир <white><world> <x> <y> <z>'
+    card-id: '<gray>ID: <white>№<id>'
+    card-server: '<gray>Серверный <dark_gray>— <white>создан плагином'
+    card-type: '<gray>Тип: <white><type>'
+    card-no-type: Без типа
+    card-xyz: '<gray>XYZ: <white><x> <y> <z>'
+    card-world: '<gray>Мир: <white><world>'
     card-parts: '<gray>Тип <white><type><gray>, точек маршрута <white><points><gray>, реплик <white><nodes>'
     card-click-edit: '<green>ЛКМ <dark_gray>— <gray>настройки'
     card-click-actions: '<gold>ПКМ <dark_gray>— <gray>действия'
@@ -586,6 +600,9 @@ messages:
     list-filter-enabled: Включённые
     list-filter-disabled: Выключенные
     list-filter-world: В моём мире
+    # 2026-12-07: «Свои» — NPC админов, «Плагины» — NPC, созданные другими плагинами через API (владелец не игрок); нужно, чтобы чужие NPC не мешали искать свои.
+    list-filter-own: Свои
+    list-filter-plugin: Плагины
     list-sort: '<gold>Сортировка <dark_gray>| <yellow><name>'
     list-sort-lore: <dark_gray>Порядок карточек
     list-sort-options: '<dark_gray>▪ <gray>Порядок:'
