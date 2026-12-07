@@ -102,7 +102,11 @@ public final class NpcOptions {
                   Arrays.stream(Sound.values()).map(Sound::name))
               .toList();
       case "type" -> config.getStringList("npc.allowed-types");
-      case "pose" -> Arrays.stream(org.bukkit.entity.Pose.values()).map(Enum::name).toList();
+      case "pose" ->
+          java.util.stream.Stream.concat(
+                  java.util.stream.Stream.of(NpcPose.AUTO),
+                  Arrays.stream(org.bukkit.entity.Pose.values()).map(Enum::name))
+              .toList();
       case "off-duty" -> List.of("walk", "away");
       case "movement" -> List.of("route", "follow", "stationary");
       case "interaction-mode" -> List.of("RIGHT_CLICK", "LEFT_CLICK", "BOTH");

@@ -286,6 +286,8 @@ public final class NpcService implements Listener, AutoCloseable {
     HandlerList.unregisterAll(this);
     live.values().forEach(l -> l.entity.remove());
     live.clear();
+    placed.values().forEach(p -> { if (p.seat() != null) p.seat().remove(); });
+    placed.clear();
     clicked.clear();
     eligiblePlayers = List.of();
     trackingFailures.clear();
@@ -581,7 +583,62 @@ public final class NpcService implements Listener, AutoCloseable {
       var player = Bukkit.getPlayer(viewer);
       if (player != null) player.showEntity(plugin, e);
     }
+    place(e, n);
     return e;
+  }
+
+  /** An NPC that sits or lies on a block: the seat entity that carries it, or just the lying flag. */
+  private record Placed(Entity seat, NpcPose.Kind kind) {}
+
+  private final Map<UUID, Placed> placed = new HashMap<>();
+
+  /**
+   * Resolves {@code pose: AUTO} against the block the NPC stands in or on. The chunk is loaded (spawn0 checked it), so
+   * {@code getBlock} does not load anything.
+   */
+  private void place(LivingEntity e, NpcDefinition n) {
+    if (!n.option("pose", "STANDING").equals(NpcPose.AUTO)) return;
+    var at = e.getLocation();
+    var block = at.getBlock();
+    var kind = NpcPose.forBlock(block.getType().name());
+    if (kind == NpcPose.Kind.STAND) {
+      block = block.getRelative(org.bukkit.block.BlockFace.DOWN);
+      kind = NpcPose.forBlock(block.getType().name());
+    }
+    if (kind == NpcPose.Kind.STAND) return;
+    if (kind == NpcPose.Kind.LIE) {
+      e.setGravity(false);
+      e.setPose(Pose.SLEEPING, true);
+      placed.put(e.getUniqueId(), new Placed(null, kind));
+      return;
+    }
+    // Sitting: a mannequin has no sitting pose of its own, so it rides an invisible marker that is never saved.
+    var seat =
+        e.getWorld()
+            .spawn(
+                e.getLocation(),
+                org.bukkit.entity.ArmorStand.class,
+                stand -> {
+                  stand.setVisible(false);
+                  stand.setMarker(true);
+                  stand.setGravity(false);
+                  stand.setPersistent(false);
+                  stand.setSilent(true);
+                });
+    seat.addPassenger(e);
+    placed.put(e.getUniqueId(), new Placed(seat, kind));
+  }
+
+  /** Drops seats whose rider is gone (the NPC was removed from many places) and forgets their bookkeeping. */
+  private void sweepSeats() {
+    var it = placed.entrySet().iterator();
+    while (it.hasNext()) {
+      var entry = it.next();
+      var rider = Bukkit.getEntity(entry.getKey());
+      if (rider != null && rider.isValid()) continue;
+      if (entry.getValue().seat() != null) entry.getValue().seat().remove();
+      it.remove();
+    }
   }
 
   private void configure(LivingEntity e, NpcDefinition n) {
@@ -624,10 +681,12 @@ public final class NpcService implements Listener, AutoCloseable {
     }
     var scale = e.getAttribute(Attribute.SCALE);
     if (scale != null) scale.setBaseValue(n.number("scale", 1));
-    try {
-      e.setPose(Pose.valueOf(n.option("pose", "STANDING")), true);
-    } catch (IllegalArgumentException ignored) {
-    }
+    // AUTO is resolved from the block after the entity exists (see place), so it is not a Pose name here.
+    if (!n.option("pose", "STANDING").equals(NpcPose.AUTO))
+      try {
+        e.setPose(Pose.valueOf(n.option("pose", "STANDING")), true);
+      } catch (IllegalArgumentException ignored) {
+      }
     if (e instanceof Ageable age) {
       if (n.flag("baby", false)) age.setBaby();
       else age.setAdult();
@@ -665,6 +724,7 @@ public final class NpcService implements Listener, AutoCloseable {
     if (closed) return;
     tick++;
     plansThisTick = 0;
+    if (tick % 20 == 0 && !placed.isEmpty()) sweepSeats();
     capturePaths();
     eligiblePlayers =
         Bukkit.getOnlinePlayers().stream()
@@ -744,7 +804,7 @@ public final class NpcService implements Listener, AutoCloseable {
           continue;
         }
       }
-      if (l.pauseUntil <= tick) move(l, n);
+      if (l.pauseUntil <= tick && !placed.containsKey(l.entity.getUniqueId())) move(l, n);
       look(l, n);
     }
   }
