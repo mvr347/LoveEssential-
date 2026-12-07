@@ -303,7 +303,7 @@ class PluginLifecycleTest {
     assertTrue(suggestions(p, "loveessential", "npc", "delete", "").contains("1"));
     server.dispatchCommand(p, "le npc");
     // right click opens the NPC's actions; deletion is one of them and still asks for a confirmation
-    click(p, itemNamed(p, "№1"), org.bukkit.event.inventory.ClickType.RIGHT);
+    click(p, itemWithLore(p, "ID: №1"), org.bukkit.event.inventory.ClickType.RIGHT);
     click(p, itemNamed(p, "Удалить NPC"));
     assertTrue(api.npc("menu_guard").isPresent(), "opening confirmation must not delete anything");
     String target =
@@ -1128,6 +1128,19 @@ class PluginLifecycleTest {
     return false;
   }
 
+  /** The first menu item (the NPC cards carry their number in the lore, not in the name) with this text in its lore. */
+  int itemWithLore(PlayerMock p, String text) {
+    var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+    var inv = p.getOpenInventory().getTopInventory();
+    for (int i = 0; i < inv.getSize(); i++) {
+      var item = inv.getItem(i);
+      if (item != null && item.getItemMeta().lore() != null
+          && item.getItemMeta().lore().stream().map(plain::serialize).anyMatch(line -> line.contains(text))) return i;
+    }
+    fail("Missing menu item with lore: " + text);
+    return -1;
+  }
+
   int itemNamed(PlayerMock p, String name) {
     var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
     var inv = p.getOpenInventory().getTopInventory();
@@ -1198,7 +1211,15 @@ class PluginLifecycleTest {
     server.dispatchCommand(p, "npc create quick_editor");
     waitFor(() -> p.getOpenInventory().getTopInventory() != null
         && p.getOpenInventory().getTopInventory().getSize() >= 27);
-    click(p, itemNamed(p, "Поведение"));
+    // the section switch is one header button: left click goes forward (Основное -> Внешность -> Взаимодействие -> Поведение)
+    click(p, 4);
+    assertLayout(p);
+    // all armour and hand slots live behind one button; each piece then opens its own material picker
+    click(p, itemNamed(p, "Экипировка"));
+    assertLayout(p);
+    assertTrue(itemNamed(p, "Шлем") >= 0);
+    assertTrue(itemNamed(p, "Ботинки") >= 0);
+    server.dispatchCommand(p, "npc page 4"); // back to the editor, on Поведение
     assertLayout(p);
     int movement = itemNamed(p, "Движение:");
     var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
@@ -1208,10 +1229,10 @@ class PluginLifecycleTest {
     click(p, itemNamed(p, "Движение:"), org.bukkit.event.inventory.ClickType.RIGHT);
     click(p, itemNamed(p, "Движение:"), org.bukkit.event.inventory.ClickType.SHIFT_LEFT);
     click(p, itemNamed(p, "Стоять на месте"));
-    click(p, itemNamed(p, "Расписание и физика"));
+    for (int i = 0; i < 3; i++) click(p, 4); // Маршрут, Диалоги, Расписание и физика
     assertLayout(p);
     assertTrue(itemNamed(p, "Коллизия") >= 0);
-    click(p, itemNamed(p, "Диалоги"));
+    click(p, 4, org.bukkit.event.inventory.ClickType.RIGHT); // back to Диалоги
     assertTrue(itemNamed(p, "Действия по клику") >= 0);
     p.teleport(p.getLocation().add(12, 0, 8));
     server.dispatchCommand(p, "npc page 6");
@@ -1219,7 +1240,7 @@ class PluginLifecycleTest {
     click(p, itemNamed(p, "Выключить NPC в черновике"));
     assertTrue(itemNamed(p, "Включить NPC в черновике") >= 0);
     click(p, itemNamed(p, "Включить NPC в черновике"));
-    click(p, itemNamed(p, "Изменить имя"));
+    click(p, itemNamed(p, "Имя"));
     ChatInput.submit(server, p, "<gold>Быстрый редактор");
     assertTrue(itemNamed(p, "Сохранить черновик") >= 0);
     server.dispatchCommand(p, "npc publish");

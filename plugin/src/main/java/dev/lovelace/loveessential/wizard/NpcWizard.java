@@ -244,12 +244,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     {"name", "type", "spawn"},
     {
       "skin",
-      "helmet",
-      "chestplate",
-      "leggings",
-      "boots",
-      "main-hand",
-      "off-hand",
+      "equipment",
       "pose",
       "scale",
       "baby",
@@ -322,6 +317,10 @@ public final class NpcWizard implements Listener, AutoCloseable {
   };
 
   private static final int LAST_STEP = FIELDS.length - 1;
+
+  /** Standard "Filter/Sorting" head from gui_gen: the section switch works like a filter button. */
+  private static final String SECTION_TEXTURE =
+      "f57c7e96a802c27080c7f8053814368ea94df864459120e5155718b503c3ed7";
 
   public NpcWizard(
       JavaPlugin plugin,
@@ -775,6 +774,11 @@ public final class NpcWizard implements Listener, AutoCloseable {
                           : w.draft.npc().access());
               case "point-mode" -> w.draft.npc().route().mode().name();
               case "enabled" -> Boolean.toString(w.draft.npc().enabled());
+              case "equipment" ->
+                  NpcOptions.EQUIPMENT_ORDER.stream()
+                          .filter(slot -> !"AIR".equals(w.draft.npc().settings().getOrDefault(slot, "AIR")))
+                          .count()
+                      + " / " + NpcOptions.EQUIPMENT_ORDER.size();
               default ->
                   key.startsWith("point-")
                       ? PlainTextComponentSerializer.plainText()
@@ -1761,33 +1765,38 @@ public final class NpcWizard implements Listener, AutoCloseable {
                     "step", Integer.toString(step + 1), "total", Integer.toString(LAST_STEP + 1))));
     holder.inventory = inv;
     MenuStyle.frame(inv);
-    int total = FIELDS[step].length + 6;
-    int discardSlot = MenuStyle.slot(FIELDS[step].length + 5, total);
-    inv.setItem(discardSlot, button(Material.BARRIER, "common.discard"));
-    holder.routes.put(discardSlot, 3);
-    for (int section = 0; section <= LAST_STEP && section < 8; section++) {
-      final int target = section;
-      var tab = button(section == step ? Material.LIME_STAINED_GLASS_PANE : Material.BOOK,
-          "wizard.sections." + section);
-      var tabMeta = tab.getItemMeta();
-      tabMeta.lore(List.of(lang.render(section == step ? "wizard.quick.current" : "wizard.quick.section")));
-      tab.setItemMeta(tabMeta);
-      inv.setItem(section + 1, tab);
-      holder.routes.put(section + 1, (Runnable) () -> page(p, target));
+    // Quick buttons only where the section does not already hold the same setting (name, spawn, enabled).
+    var quickButtons = new ArrayList<Object[]>();
+    if (step != 0) {
+      quickButtons.add(new Object[] {Material.COMPASS, "wizard.quick.here", (Runnable) () -> { spawnHere(p); show(p); }});
+      quickButtons.add(new Object[] {Material.NAME_TAG, "wizard.quick.rename", (Runnable) () -> askField(p, "name")});
     }
+    if (step != LAST_STEP)
+      quickButtons.add(new Object[] {w.draft.npc().enabled() ? Material.LEVER : Material.REDSTONE_TORCH,
+          w.draft.npc().enabled() ? "wizard.quick.disable" : "wizard.quick.enable",
+          (Runnable) () -> { set(p, "enabled", Boolean.toString(!require(p).draft.npc().enabled())); show(p); }});
+    int total = FIELDS[step].length + quickButtons.size();
+    // One header button replaces the seven section tabs: left click goes to the next section, right click to the previous one.
+    var sectionLore = new ArrayList<Component>();
+    sectionLore.add(lang.render("wizard.section-options"));
+    for (int section = 0; section <= LAST_STEP; section++)
+      sectionLore.add(lang.rich(section == step ? "wizard.section-current" : "wizard.section-other",
+          Map.of("name", lang.render("wizard.sections." + section))));
+    sectionLore.add(lang.render("gui.separator"));
+    sectionLore.add(lang.render("wizard.section-next"));
+    sectionLore.add(lang.render("wizard.section-previous"));
+    inv.setItem(4, MenuStyle.head(SECTION_TEXTURE,
+        lang.rich("wizard.section-title", Map.of("name", lang.render("wizard.sections." + step))), sectionLore));
     inv.setItem(0, button(Material.PLAYER_HEAD, "wizard.sections." + step));
     int quick = FIELDS[step].length;
-    inv.setItem(MenuStyle.slot(quick, total), button(Material.ENDER_EYE, "wizard.quick.preview"));
-    holder.routes.put(MenuStyle.slot(quick, total), (Runnable) () -> preview(p));
-    inv.setItem(MenuStyle.slot(quick + 1, total), button(Material.COMPASS, "wizard.quick.here"));
-    holder.routes.put(MenuStyle.slot(quick + 1, total), (Runnable) () -> { spawnHere(p); show(p); });
-    inv.setItem(MenuStyle.slot(quick + 2, total), button(Material.NAME_TAG, "wizard.quick.rename"));
-    holder.routes.put(MenuStyle.slot(quick + 2, total), (Runnable) () -> askField(p, "name"));
-    inv.setItem(MenuStyle.slot(quick + 3, total), button(w.draft.npc().enabled() ? Material.LEVER : Material.REDSTONE_TORCH,
-        w.draft.npc().enabled() ? "wizard.quick.disable" : "wizard.quick.enable"));
-    holder.routes.put(MenuStyle.slot(quick + 3, total), (Runnable) () -> { set(p, "enabled", Boolean.toString(!require(p).draft.npc().enabled())); show(p); });
-    inv.setItem(MenuStyle.slot(quick + 4, total), button(Material.WRITABLE_BOOK, "wizard.quick.save"));
-    holder.routes.put(MenuStyle.slot(quick + 4, total), (Runnable) () -> save(p));
+    for (int i = 0; i < quickButtons.size(); i++) {
+      int slot = MenuStyle.slot(quick + i, total);
+      inv.setItem(slot, button((Material) quickButtons.get(i)[0], (String) quickButtons.get(i)[1]));
+      holder.routes.put(slot, quickButtons.get(i)[2]);
+    }
+    // Draft controls sit in the footer in front of Back.
+    inv.setItem(48, button(Material.BARRIER, "common.discard"));
+    inv.setItem(49, button(Material.WRITABLE_BOOK, "wizard.quick.save"));
     inv.setItem(50, button(Material.LIME_CONCRETE, "common.publish"));
     inv.setItem(51, button(Material.ARROW, "common.back"));
     inv.setItem(52, button(Material.BARRIER, "gui.close"));
@@ -1840,12 +1849,13 @@ public final class NpcWizard implements Listener, AutoCloseable {
   private Material fieldIcon(String key) {
     if (NpcValidator.BOOLEAN_OPTIONS.contains(key) || key.equals("enabled")) return Material.LEVER;
     if (NpcValidator.NUMERIC_OPTIONS.containsKey(key)) return Material.COMPARATOR;
-    if (NpcOptions.EQUIPMENT.contains(key))
+    if (NpcOptions.EQUIPMENT.contains(key) || key.equals("equipment"))
       return switch (key) {
         case "helmet" -> Material.IRON_HELMET;
         case "chestplate" -> Material.IRON_CHESTPLATE;
         case "leggings" -> Material.IRON_LEGGINGS;
         case "boots" -> Material.IRON_BOOTS;
+        case "equipment" -> Material.DIAMOND_CHESTPLATE;
         case "off-hand" -> Material.SHIELD;
         default -> Material.IRON_SWORD;
       };
@@ -1874,7 +1884,9 @@ public final class NpcWizard implements Listener, AutoCloseable {
                 ? java.util.stream.IntStream.rangeClosed(0, LAST_STEP)
                     .mapToObj(Integer::toString)
                     .toList()
-                : NpcOptions.choices(field, plugin.getConfig());
+                : field.equals("equipment")
+                    ? NpcOptions.EQUIPMENT_ORDER
+                    : NpcOptions.choices(field, plugin.getConfig());
     var m = new ChoiceMenu(field, page, values);
     m.inventory =
         Bukkit.createInventory(
@@ -1888,11 +1900,16 @@ public final class NpcWizard implements Listener, AutoCloseable {
     int count = Math.min(21, values.size() - page * 21);
     for (int i = 0; i < count; i++) {
       String value = values.get(page * 21 + i);
+      boolean overview = field.equals("equipment");
       Material material =
-          NpcOptions.EQUIPMENT.contains(field) ? Material.matchMaterial(value) : fieldIcon(field);
+          overview
+              ? fieldIcon(value)
+              : NpcOptions.EQUIPMENT.contains(field) ? Material.matchMaterial(value) : fieldIcon(field);
       if (material == null || material.isAir()) material = Material.BARRIER;
       String labelKey =
-          field.equals("sections") ? "wizard.sections." + value : "wizard.choices." + value;
+          field.equals("sections")
+              ? "wizard.sections." + value
+              : overview ? "wizard.fields." + value : "wizard.choices." + value;
       var title =
           lang.contains(labelKey)
               ? lang.render(labelKey)
@@ -1909,7 +1926,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     if (page > 0) m.inventory.setItem(36, button(Material.ARROW, "gui.previous"));
     if ((page + 1) * 21 < values.size())
       m.inventory.setItem(44, button(Material.ARROW, "common.next"));
-    if (!field.equals("sections"))
+    if (!field.equals("sections") && !field.equals("equipment"))
       m.inventory.setItem(50, button(Material.WRITABLE_BOOK, "gui.manual-input"));
     m.inventory.setItem(51, button(Material.ARROW, "common.back"));
     m.inventory.setItem(52, button(Material.BARRIER, "gui.close"));
@@ -1948,7 +1965,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
                   choices(p, m.field, m.page + 1);
                   return;
                 }
-                if (slot == 50 && !m.field.equals("sections")) {
+                if (slot == 50 && !m.field.equals("sections") && !m.field.equals("equipment")) {
                   if (m.field.equals("point-mode"))
                     ask(p, "wizard.prompt-mode", (who, v) -> path(who, "mode", new String[] {v}));
                   else askField(p, m.field);
@@ -1959,6 +1976,10 @@ public final class NpcWizard implements Listener, AutoCloseable {
                 String value = m.values.get(m.page * 21 + index);
                 if (m.field.equals("sections")) {
                   page(p, Integer.parseInt(value));
+                  return;
+                }
+                if (m.field.equals("equipment")) {
+                  choices(p, value, 0); // the piece's own material picker
                   return;
                 }
                 if (m.field.equals("point-mode")) path(p, "mode", new String[] {value});
@@ -2085,8 +2106,9 @@ public final class NpcWizard implements Listener, AutoCloseable {
                   Bukkit.dispatchCommand(p, "loveessential:loveessential npc");
                   return;
                 }
-                if (slot == 6) {
-                  choices(p, "sections", 0);
+                if (slot == 4) {
+                  // header section switch: next with the left button, previous with the right one
+                  page(p, Math.floorMod(menu.step + (e.getClick().isRightClick() ? -1 : 1), LAST_STEP + 1));
                   return;
                 }
                 if (slot == 36) {
@@ -2097,16 +2119,12 @@ public final class NpcWizard implements Listener, AutoCloseable {
                   page(p, menu.step + 1);
                   return;
                 }
-                if (slot == 2) {
+                if (slot == 49) {
                   save(p);
                   return;
                 }
-                if (slot == 3) {
+                if (slot == 48) {
                   confirm(p, "common.discard", () -> discard(p), () -> show(p));
-                  return;
-                }
-                if (slot == 5) {
-                  preview(p);
                   return;
                 }
                 if (slot == 50) {
@@ -2165,6 +2183,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
                     spawnHere(p);
                     show(p);
                   }
+                  case "equipment" -> choices(p, "equipment", 0);
                   case "visibility", "access" -> showConditions(p, key);
                   case "actions" -> showActions(p);
                   case "point-add" -> {

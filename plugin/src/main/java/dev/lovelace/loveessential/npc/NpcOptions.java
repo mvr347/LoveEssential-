@@ -22,8 +22,11 @@ public final class NpcOptions {
           "description-key",
           "interaction-mode",
           "interaction-sound", "off-duty", "dialog-friendly", "dialog-fearful", "dialog-skeptical");
-  public static final Set<String> EQUIPMENT =
-      Set.of("main-hand", "off-hand", "helmet", "chestplate", "leggings", "boots");
+  /** Equipment slots in the order the editor shows them (the Set below has no order). */
+  public static final List<String> EQUIPMENT_ORDER =
+      List.of("helmet", "chestplate", "leggings", "boots", "main-hand", "off-hand");
+
+  public static final Set<String> EQUIPMENT = Set.copyOf(EQUIPMENT_ORDER);
   private static final Map<String, String> DEFAULTS =
       Map.ofEntries(
           Map.entry("look-at", "true"),
@@ -71,16 +74,27 @@ public final class NpcOptions {
     return List.copyOf(out);
   }
 
+  private static volatile List<String> equipmentMaterials;
+
+  /** Every item material plus AIR, sorted. Built once: the editor asks for it on each redraw and the list never changes. */
+  private static List<String> equipmentMaterials() {
+    var cached = equipmentMaterials;
+    if (cached == null)
+      equipmentMaterials =
+          cached =
+              java.util.stream.Stream.concat(
+                      java.util.stream.Stream.of("AIR"),
+                      Arrays.stream(Material.values()).filter(Material::isItem).map(Enum::name))
+                  .distinct()
+                  .sorted()
+                  .toList();
+    return cached;
+  }
+
   public static List<String> choices(String field, ConfigurationSection config) {
     if (NpcValidator.BOOLEAN_OPTIONS.contains(field) || field.equals("enabled"))
       return List.of("true", "false");
-    if (EQUIPMENT.contains(field))
-      return java.util.stream.Stream.concat(
-              java.util.stream.Stream.of("AIR"),
-              Arrays.stream(Material.values()).filter(Material::isItem).map(Enum::name))
-          .distinct()
-          .sorted()
-          .toList();
+    if (EQUIPMENT.contains(field)) return equipmentMaterials();
     return switch (field) {
       case "interaction-sound" ->
           java.util.stream.Stream.concat(

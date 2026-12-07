@@ -63,9 +63,11 @@ public final class GuiRules {
     if (row1)
       for (int slot = 9; slot < 18; slot++)
         if (!glass(inventory.getItem(slot))) out.add("row1 slot " + slot + " is not glass");
-    boolean npcTabs = inventory.getHolder() instanceof dev.lovelace.loveessential.gui.GuiLayout npc
-        && npc.guiId().equals("gui.wizard-title");
-    for (int slot : npcTabs ? new int[] {8} : new int[] {1, 8})
+    // The NPC editor keeps the draft buttons (save, delete) in the footer in front of Back (owner request 2026-12-07); its
+    // header follows the standard now that the section tabs are one switch button.
+    boolean npcEditor = inventory.getHolder() instanceof dev.lovelace.loveessential.gui.GuiLayout editor
+        && editor.guiId().equals("gui.wizard-title");
+    for (int slot : new int[] {1, 8})
       if (!glass(inventory.getItem(slot))) out.add("header slot " + slot + " must be glass");
     // Header controls: only slots 2-7, centered for their count.
     var controls = new ArrayList<Integer>();
@@ -76,7 +78,7 @@ public final class GuiRules {
         inventory.getHolder() instanceof dev.lovelace.loveessential.gui.GuiLayout fixed
             && java.util.Set.of("nick.title", "joinquit.gui-title", "display.gui-title")
                 .contains(fixed.guiId());
-    if (!fixedHeader && !npcTabs && !controls.equals(controlSlots(controls.size())))
+    if (!fixedHeader && !controls.equals(controlSlots(controls.size())))
       out.add("header controls at " + controls + ", expected " + controlSlots(controls.size()));
     // Work zone: no glass, empty side walls (except pagination on 54).
     int start = row1 ? 18 : 9;
@@ -90,7 +92,7 @@ public final class GuiRules {
     }
     // Footer: glass, then extra / back / close.
     for (int slot = footer; slot < size - 3; slot++)
-      if (!glass(inventory.getItem(slot)))
+      if (!glass(inventory.getItem(slot)) && !(npcEditor && (slot == size - 6 || slot == size - 5)))
         out.add("footer slot " + slot + " must be glass but is " + name(inventory.getItem(slot)));
     if (!name(inventory.getItem(size - 1)).contains("Закрыть"))
       out.add("slot " + (size - 1) + " must be Close");
