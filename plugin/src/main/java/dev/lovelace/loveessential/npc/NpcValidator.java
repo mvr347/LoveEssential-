@@ -115,6 +115,7 @@ public final class NpcValidator {
       case NpcPlaces.KEY -> v.length() <= 1024 && NpcPlaces.valid(v);
       case "skin-value", "skin-signature" -> v.length() <= 8192 && v.matches("[A-Za-z0-9+/=]*");
       case "pose" -> {
+        if (v.equals(NpcPose.AUTO)) yield true;
         try {
           org.bukkit.entity.Pose.valueOf(v);
           yield true;
