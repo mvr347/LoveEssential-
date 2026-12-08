@@ -1765,12 +1765,9 @@ public final class NpcWizard implements Listener, AutoCloseable {
                     "step", Integer.toString(step + 1), "total", Integer.toString(LAST_STEP + 1))));
     holder.inventory = inv;
     MenuStyle.frame(inv);
-    // Quick buttons only where the section does not already hold the same setting (name, spawn, enabled).
+    // Name and spawn live on the first step only: repeating "move here" and "rename" on every section was the duplication the
+    // owner reported (2026-12-08). Only the enabled toggle stays a shortcut, and not on the last step that holds it.
     var quickButtons = new ArrayList<Object[]>();
-    if (step != 0) {
-      quickButtons.add(new Object[] {Material.COMPASS, "wizard.quick.here", (Runnable) () -> { spawnHere(p); show(p); }});
-      quickButtons.add(new Object[] {Material.NAME_TAG, "wizard.quick.rename", (Runnable) () -> askField(p, "name")});
-    }
     if (step != LAST_STEP)
       quickButtons.add(new Object[] {w.draft.npc().enabled() ? Material.LEVER : Material.REDSTONE_TORCH,
           w.draft.npc().enabled() ? "wizard.quick.disable" : "wizard.quick.enable",

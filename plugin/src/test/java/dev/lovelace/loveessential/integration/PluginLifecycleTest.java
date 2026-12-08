@@ -1236,10 +1236,16 @@ class PluginLifecycleTest {
     assertTrue(itemNamed(p, "Действия по клику") >= 0);
     p.teleport(p.getLocation().add(12, 0, 8));
     server.dispatchCommand(p, "npc page 6");
-    click(p, itemNamed(p, "Переместить к себе"));
+    // The last section no longer repeats "move here" and "rename": both live on the first section only.
+    org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class, () -> itemNamed(p, "Переместить к себе"));
+    org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class, () -> itemNamed(p, "Имя"));
+    server.dispatchCommand(p, "npc page 0");
+    click(p, itemNamed(p, "Появление"));
+    server.dispatchCommand(p, "npc page 3");
     click(p, itemNamed(p, "Выключить NPC в черновике"));
     assertTrue(itemNamed(p, "Включить NPC в черновике") >= 0);
     click(p, itemNamed(p, "Включить NPC в черновике"));
+    server.dispatchCommand(p, "npc page 0");
     click(p, itemNamed(p, "Имя"));
     ChatInput.submit(server, p, "<gold>Быстрый редактор");
     assertTrue(itemNamed(p, "Сохранить черновик") >= 0);
