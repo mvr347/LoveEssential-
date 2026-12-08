@@ -41,6 +41,6 @@ class WaystoneDiscoveryTest {
     assertThrows(IllegalArgumentException.class, () -> stone("teleport", 0, false));
     assertThrows(IllegalArgumentException.class, () -> stone("paid", -1, false));
     assertThrows(IllegalArgumentException.class, () -> stone("paid", 2_000_000_000L, false));
-    for (String mode : List.of("", "open", "near", "click", "paid")) stone(mode, 0, false);
+    for (String mode : List.of("", "open", "near", "click", "paid", "near-click")) stone(mode, 0, false);
   }
 }

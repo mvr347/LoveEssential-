@@ -537,6 +537,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
     if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
       expansion =
           new LoveExpansion(this, placeholders, lang, love, gameplay::afk, gameplay::vanished);
+      expansion.waystoneOpened(gameplay.waystones()::openedText);
       expansion.register();
     }
     getServer()

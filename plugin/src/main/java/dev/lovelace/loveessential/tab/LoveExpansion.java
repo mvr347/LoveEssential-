@@ -64,6 +64,13 @@ public final class LoveExpansion extends PlaceholderExpansion implements AutoClo
     this.vanish = vanish;
   }
 
+  private volatile java.util.function.BiFunction<Player, String, String> waystoneOpened = (p, number) -> "";
+
+  /** Source of {@code waystone_opened_<number>}; set by the plugin once the waystone module exists. */
+  public void waystoneOpened(java.util.function.BiFunction<Player, String, String> source) {
+    waystoneOpened = java.util.Objects.requireNonNull(source);
+  }
+
   public @NotNull String getIdentifier() {
     return "loveessential";
   }
@@ -104,6 +111,8 @@ public final class LoveExpansion extends PlaceholderExpansion implements AutoClo
         default -> null;
       };
     if (!p.isOnline()) return "";
+    if (params.startsWith("waystone_opened_"))
+      return waystoneOpened.apply(p, params.substring("waystone_opened_".length()));
     return switch (params) {
       case "afk" -> Boolean.toString(afk.test(p));
       case "vanished" -> Boolean.toString(vanish.test(p));
