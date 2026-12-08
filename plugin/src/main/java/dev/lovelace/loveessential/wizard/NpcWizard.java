@@ -174,7 +174,8 @@ public final class NpcWizard implements Listener, AutoCloseable {
           "not-in-combat",
           "item",
           "time",
-          "weather");
+          "weather",
+          "placeholder");
   private static final List<String> ACTION_TYPES =
       List.of(
           "message",
@@ -1599,6 +1600,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
         switch (type) {
           case "permission", "world", "clan", "weather", "npc-disposition" -> List.of("value");
           case "balance" -> List.of("amount");
+          case "placeholder" -> List.of("value", "equals");
           case "reputation" -> List.of("min");
           case "item" -> List.of("material", "amount");
           case "time" -> List.of("from", "to");

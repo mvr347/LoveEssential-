@@ -2053,6 +2053,14 @@ bindings:
   path: menus.gui-wizard-title.labels.wizard.conditions.weather
 - module: npc
   file: gui.yml
+  key: wizard.conditions.placeholder
+  path: menus.gui-wizard-title.labels.wizard.conditions.placeholder
+- module: npc
+  file: gui.yml
+  key: wizard.parameters.equals
+  path: menus.gui-wizard-title.labels.wizard.parameters.equals
+- module: npc
+  file: gui.yml
   key: wizard.conditions.balance
   path: menus.gui-wizard-title.labels.wizard.conditions.balance
 - module: npc

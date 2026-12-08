@@ -224,6 +224,7 @@ menus:
           time: <gold>Игровое время
           weather: <gold>Погода
           balance: <gold>Достаточно монет LoveEconomy
+          placeholder: <gold>Плейсхолдер равен значению
         action-types:
           message: <gold>Сообщение
           actionbar: <gold>Строка над панелью
@@ -238,7 +239,8 @@ menus:
           charge: <gold>Списать монеты LoveEconomy
           give: <gold>Выдать монеты LoveEconomy
         parameters:
-          value: <yellow>Введите значение условия или разрешённую команду.
+          value: '<yellow>Введите значение условия или разрешённую команду. Для плейсхолдера — его текст, например %loveessential_waystone_opened_3%.'
+          equals: <yellow>Введите значение, которому должен быть равен плейсхолдер, например false.
           min: <yellow>Введите минимальную репутацию (0–100).
           material: <yellow>Введите материал, например EMERALD.
           amount: <yellow>Введите количество.
@@ -1583,6 +1585,7 @@ messages:
     parameter-examples:
       value: loveessential.example
       amount: '10'
+      equals: 'false'
       min: '0'
       material: DIAMOND
       from: '0'

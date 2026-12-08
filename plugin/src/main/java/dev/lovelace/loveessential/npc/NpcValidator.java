@@ -203,6 +203,11 @@ public final class NpcValidator {
             case "permission", "world", "clan" -> !c.args().getOrDefault("value", "").isBlank();
             case "reputation" -> inRange(c.args().get("min"), 0, 100);
             case "balance" -> inRange(c.args().get("amount"), 1, Long.MAX_VALUE);
+            case "placeholder" ->
+                c.args().getOrDefault("value", "").matches("[^%]*%[^%\\s]+%[^%]*")
+                    && c.args().getOrDefault("value", "").length() <= 128
+                    && c.args().containsKey("equals")
+                    && c.args().get("equals").length() <= 128;
             case "item" ->
                 org.bukkit.Material.matchMaterial(c.args().getOrDefault("material", "")) != null
                     && inRange(c.args().getOrDefault("amount", "1"), 1, 2304);
