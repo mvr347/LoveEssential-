@@ -204,7 +204,7 @@ class ThreadLifecycleAuditTest {
   void shutdownClosesOpenMenusAndLeavesNoPluginTasksOrGuiRoutes() throws Exception {
     var p = player("Admin");
     p.setOp(true);
-    server.dispatchCommand(p, "le");
+    server.dispatchCommand(p, "lea");
     server.getPluginManager().disablePlugin(plugin);
     assertFalse(plugin.ready());
     assertFalse(

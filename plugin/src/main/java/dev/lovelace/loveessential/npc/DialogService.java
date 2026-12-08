@@ -188,7 +188,7 @@ public final class DialogService implements Listener, AutoCloseable {
                     lang.render(a.textKey())
                         .clickEvent(
                             ClickEvent.runCommand(
-                                "/le answer " + s.nonce + " " + s.node + " " + a.id())));
+                                "/lea answer " + s.nonce + " " + s.node + " " + a.id())));
     love.notify(p, message);
     if (node.answers().isEmpty()) sessions.remove(p.getUniqueId());
   }

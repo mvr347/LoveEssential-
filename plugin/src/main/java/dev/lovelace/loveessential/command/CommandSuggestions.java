@@ -118,6 +118,7 @@ public final class CommandSuggestions {
         if (sender.hasPermission("loveessential.admin"))
           out.addAll(
               List.of("menu", "меню", "module", "reload", "integrations", "backup", "tab", "таб"));
+        if (sender.hasPermission(dev.lovelace.loveessential.module.Bypass.PERMISSION)) out.add("bypass");
         for (String name : plugin.getDescription().getCommands().keySet())
           if (!name.equals("loveessential")
               && !name.equals("npc")

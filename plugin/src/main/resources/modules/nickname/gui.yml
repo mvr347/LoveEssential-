@@ -80,13 +80,13 @@ menus:
         invalid-color: '<red>Неизвестный цвет. Пример: #ff6699 или gold.'
         taken: <red>Это имя занято другим игроком.
         usage:
-        - <yellow>/le nick <gray>— открыть меню
-        - <yellow>/le nick set Имя <gray>— изменить никнейм
-        - <yellow>/le nick color gold <gray>— выбрать цвет, в том числе HEX
-        - '<yellow>/le nick gradient #ff6699 #55ffff <gray>— градиент из 2–5 цветов'
-        - <yellow>/le nick color reset <gray>— сбросить оформление, сохранив ник
-        - <yellow>/le nick reset <gray>— вернуть имя аккаунта и стандартное оформление
-        - <yellow>/le nick player Игрок set Имя <gray>— изменить чужой ник при наличии права
+        - <yellow>/lea nick <gray>— открыть меню
+        - <yellow>/lea nick set Имя <gray>— изменить никнейм
+        - <yellow>/lea nick color gold <gray>— выбрать цвет, в том числе HEX
+        - '<yellow>/lea nick gradient #ff6699 #55ffff <gray>— градиент из 2–5 цветов'
+        - <yellow>/lea nick color reset <gray>— сбросить оформление, сохранив ник
+        - <yellow>/lea nick reset <gray>— вернуть имя аккаунта и стандартное оформление
+        - <yellow>/lea nick player Игрок set Имя <gray>— изменить чужой ник при наличии права
         gradients:
           kingdom: <gold>Королевское золото
           sunset: <gold>Закат

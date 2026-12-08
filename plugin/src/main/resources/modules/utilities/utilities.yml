@@ -8,3 +8,9 @@ access:
   allowed-states: []
   denied-states: []
   required-states: []
+# 2026-12-08: /lea bypass снимает лимиты, перерывы, подготовку и цены LoveEssential (столбы, RTP). Безопасность (бой, вход, территория)
+# и бюджеты стабильности сервера не затрагиваются. Режим живёт до выхода игрока и не сохраняется.
+messages:
+  bypass:
+    on: '<green>Режим bypass включён: лимиты, перерывы и цены LoveEssential сняты. <gray>/lea bypass — выключить.'
+    off: <gray>Режим bypass выключен.

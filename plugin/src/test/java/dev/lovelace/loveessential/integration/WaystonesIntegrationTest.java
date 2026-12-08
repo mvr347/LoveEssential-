@@ -251,7 +251,7 @@ class WaystonesIntegrationTest {
     player.setOp(true);
     var form = new AtomicReference<dev.lovelace.loveessential.dialog.NativeDialogs.Form>();
     var ui = dialogs(form);
-    server.dispatchCommand(player, "le waystone models");
+    server.dispatchCommand(player, "lea waystone models");
     clickNamed("Деревянный");
     assertTrue(ui.respond(player, form.get().token(), "render", Map.of()));
     assertTrue(form.get().fields().size() <= 12);
@@ -370,7 +370,7 @@ class WaystonesIntegrationTest {
     player.setOp(true);
     var form = new AtomicReference<dev.lovelace.loveessential.dialog.NativeDialogs.Form>();
     var ui = dialogs(form);
-    server.dispatchCommand(player, "le waystone edit");
+    server.dispatchCommand(player, "lea waystone edit");
     // The catalog is a header control, not a footer button.
     var top = player.getOpenInventory().getTopInventory();
     assertTrue(
@@ -378,7 +378,7 @@ class WaystonesIntegrationTest {
             .mapToObj(top::getItem)
             .filter(java.util.Objects::nonNull)
             .anyMatch(i -> dev.lovelace.loveessential.gui.GuiRules.name(i).contains("каталог")));
-    server.dispatchCommand(player, "le waystone models");
+    server.dispatchCommand(player, "lea waystone models");
     assertTrue(
         dev.lovelace.loveessential.gui.GuiRules.violations(
                 player.getOpenInventory().getTopInventory(), false)
@@ -397,7 +397,7 @@ class WaystonesIntegrationTest {
     player.teleport(new Location(world, 40, 64, 0));
     await(store.nextSequence("waystone", 999));
     await(store.nextSequence("waystone", 999));
-    server.dispatchCommand(player, "le waystone create");
+    server.dispatchCommand(player, "lea waystone create");
     assertTrue(
         form.get().fields().stream()
             .filter(f -> f.id().equals("style"))
@@ -427,7 +427,7 @@ class WaystonesIntegrationTest {
     player.setOp(true);
     var form = new AtomicReference<dev.lovelace.loveessential.dialog.NativeDialogs.Form>();
     var ui = dialogs(form);
-    server.dispatchCommand(player, "le waystone models");
+    server.dispatchCommand(player, "lea waystone models");
     clickNamed("Добавить модель");
     var field = SqliteStore.class.getDeclaredField("writer");
     field.setAccessible(true);
@@ -490,10 +490,10 @@ class WaystonesIntegrationTest {
     assertEquals(1, travel.number("1001"));
     assertEquals(2, travel.number("2"));
     player.setOp(true);
-    assertTrue(server.dispatchCommand(player, "le waystone edit 1"));
+    assertTrue(server.dispatchCommand(player, "lea waystone edit 1"));
     assertTrue(
         dev.lovelace.loveessential.gui.GuiRules.name(
-                player.getOpenInventory().getTopInventory().getItem(11))
+                player.getOpenInventory().getTopInventory().getItem(10))
             .contains("Оформление"));
     assertEquals(List.of("1", "2"), travel.suggestions(player, new String[] {"edit", ""}));
     assertThrows(IllegalArgumentException.class, () -> travel.begin(player, "2", "1"));
@@ -648,7 +648,7 @@ class WaystonesIntegrationTest {
     await(store.nextSequence("waystone", 999));
     await(store.nextSequence("waystone", 999));
     player.teleport(new Location(world, 40.5, 64, .5));
-    assertTrue(server.dispatchCommand(player, "le waystone create"));
+    assertTrue(server.dispatchCommand(player, "lea waystone create"));
     assertNotNull(form.get());
     assertTrue(
         ui.respond(

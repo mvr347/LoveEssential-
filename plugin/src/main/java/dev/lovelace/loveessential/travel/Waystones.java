@@ -14,6 +14,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.*;
 import net.kyori.adventure.text.Component;
+import dev.lovelace.loveessential.module.Bypass;
 import org.bukkit.*;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
@@ -1120,8 +1121,9 @@ public final class Waystones implements Listener, AutoCloseable {
                 "waystones.place",
                 v -> {
                   staff(p);
-                  if (nodes.size() + writing.size()
-                      >= plugin.getConfig().getInt("waystones.max-stones", 100))
+                  if (!Bypass.active(p)
+                      && nodes.size() + writing.size()
+                          >= plugin.getConfig().getInt("waystones.max-stones", 100))
                     throw new IllegalArgumentException("waystones.limit");
                   Model chosen = chosenModel(v.get("style"), v.get("model"));
                   String style = chosen.style();
@@ -1160,8 +1162,9 @@ public final class Waystones implements Listener, AutoCloseable {
                                       return;
                                     }
                                     String id = number.toString();
-                                    if (nodes.size() + writing.size()
-                                        >= plugin.getConfig().getInt("waystones.max-stones", 100)) {
+                                    if (!Bypass.active(p)
+                                        && nodes.size() + writing.size()
+                                            >= plugin.getConfig().getInt("waystones.max-stones", 100)) {
                                       lang.send(p, "waystones.limit");
                                       return;
                                     }
@@ -1618,7 +1621,7 @@ public final class Waystones implements Listener, AutoCloseable {
 
   /** Whether the player may use the stone: discovery is off, the stone is always open, or the player opened it. */
   private boolean opened(Player p, Waystone n) {
-    if (!discovery() || modeOf(n).equals("open")) return true;
+    if (!discovery() || modeOf(n).equals("open") || Bypass.active(p)) return true;
     var set = seen.get(p.getUniqueId());
     return set != null && set.contains(n.id());
   }
@@ -1919,12 +1922,22 @@ public final class Waystones implements Listener, AutoCloseable {
     MenuStyle.open(p, m.inventory);
   }
 
-  private String status(Player p, Waystone.Route route, Waystone destination) {
+  /** The route as this player pays and waits for it: free, instant and without a permission under {@code /lea bypass}. */
+  private Waystone.Route effective(Player p, Waystone.Route r) {
+    return Bypass.active(p) ? new Waystone.Route(r.target(), 0, 0, 0, "") : r;
+  }
+
+  private boolean cooling(Player p) {
+    return !Bypass.active(p) && cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
+  }
+
+  private String status(Player p, Waystone.Route original, Waystone destination) {
+    var route = effective(p, original);
     String state = "available";
     try {
       if (!route.permission().isBlank() && !p.hasPermission(route.permission()))
         state = "permission";
-      else if (cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis())
+      else if (cooling(p))
         state = "cooldown";
       else if (route.cost() > 0 && love.economy().filter(e -> e.has(p, route.cost())).isEmpty())
         state = "funds";
@@ -1942,14 +1955,15 @@ public final class Waystones implements Listener, AutoCloseable {
     if (!near(p, n) || flights.containsKey(p.getUniqueId()) || loading.contains(p.getUniqueId()))
       throw new IllegalArgumentException("waystones.busy");
     var r =
-        n.routes().stream()
-            .filter(a -> a.target().equals(target))
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("waystones.not-found"));
+        effective(
+            p,
+            n.routes().stream()
+                .filter(a -> a.target().equals(target))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("waystones.not-found")));
     if (!opened(p, to)) throw new IllegalArgumentException("waystones.locked");
     check(p, r, to);
-    if (cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis())
-      throw new IllegalArgumentException("waystones.cooling");
+    if (cooling(p)) throw new IllegalArgumentException("waystones.cooling");
     if (r.cost() > 0 && love.economy().filter(e -> e.has(p, r.cost())).isEmpty())
       throw new IllegalArgumentException("waystones.no-funds");
     flights.put(p.getUniqueId(), new Flight(p, n, to, r, ticks + r.warmup() * 20L));
@@ -2114,6 +2128,7 @@ public final class Waystones implements Listener, AutoCloseable {
       } else refund(f.player.getUniqueId(), f.route.cost());
     }
     if (arrived) {
+      // The route of a bypassing player already has no cooldown (see effective), so nothing is stored for them.
       long until = System.currentTimeMillis() + f.route.cooldown() * 1000L;
       cooldowns.put(f.player.getUniqueId(), until);
       store

@@ -52,7 +52,7 @@ messages:
     exists: <red>Папка уже существует. Для готового мира используйте импорт.
     limit: <red>Достигнут лимит управляемых миров.
     cannot-unload: <red>Нельзя выгрузить основной мир или мир с игроками.
-    usage: '<yellow>/le worlds [settings|status|enable|disable|portals|list|create|import|load|unload|tp|edit|info|setspawn] [мир или nether/end] [on/off]'
+    usage: '<yellow>/lea worlds [settings|status|enable|disable|portals|list|create|import|load|unload|tp|edit|info|setspawn] [мир или nether/end] [on/off]'
     closed: вход закрыт
     access-title: <gold>Доступ к мирам и измерениям
     access-help: <gray>Отключение закрывает измерение для всех игроков и переводит находящихся внутри в запасной мир. Обычные порталы можно выключить отдельно. Папки миров сохраняются.

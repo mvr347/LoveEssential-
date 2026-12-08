@@ -37,4 +37,4 @@ messages:
     delete-confirm: <yellow>Удалить сценарий? Его журнал выполнения останется в базе.
     disabled: <red>Сценарий выключен.
     limit: <red>Достигнут лимит сценариев или шагов.
-    usage: <yellow>/le scenario [list|create|edit|run|reset|delete] [ID]
+    usage: <yellow>/lea scenario [list|create|edit|run|reset|delete] [ID]

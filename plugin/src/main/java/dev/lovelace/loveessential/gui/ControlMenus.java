@@ -330,7 +330,10 @@ public final class ControlMenus implements Listener, AutoCloseable {
       Bukkit.dispatchCommand(
           p,
           "loveessential:loveessential "
-              + (command.startsWith("le ") ? command.substring(3) : command));
+              // "lea" replaced "le" as the alias (2026-12-08); menu commands saved by admins with the old alias still work.
+              + (command.startsWith("lea ")
+                  ? command.substring(4)
+                  : command.startsWith("le ") ? command.substring(3) : command));
     } finally {
       dispatching.remove(p.getUniqueId());
     }
@@ -2905,7 +2908,7 @@ public final class ControlMenus implements Listener, AutoCloseable {
           Material.BOOK,
           lang.render(
               "gui.command-name",
-              Map.of("command", name.equals("loveessential") ? "le" : "le " + name)),
+              Map.of("command", name.equals("loveessential") ? "lea" : "lea " + name)),
           List.of(
               lang.render("gui.command-help." + name),
               lang.render("gui.separator"),

@@ -13,7 +13,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 /**
- * {@code /le scoreboard edit}: the list of named boards (paged 54-slot menu) and the editor of one
+ * {@code /lea scoreboard edit}: the list of named boards (paged 54-slot menu) and the editor of one
  * board. Lines are edited through {@link TabSettings#lines}, the same editor the TAB module uses.
  */
 final class ScoreboardSettings {

@@ -264,7 +264,7 @@ class VanishTest {
   void hiddenPlayerIsNotSuggestedToThoseWhoCannotSeeThem() throws Exception {
     var plain = server.addPlayer("Plain");
     hide(admin);
-    var suggestions = server.getCommandMap().tabComplete(plain, "le profile ");
+    var suggestions = server.getCommandMap().tabComplete(plain, "lea profile ");
     assertTrue(suggestions == null || !suggestions.contains("Staff"), String.valueOf(suggestions));
     var seer = server.addPlayer("Seer");
     seer.addAttachment(plugin, "loveessential.vanish.see", true);
@@ -274,7 +274,7 @@ class VanishTest {
     profilesField.setAccessible(true);
     var profiles = (dev.lovelace.loveessential.module.PlayerProfiles) profilesField.get(plugin);
     waitFor(() -> seer.canSee(admin) && profiles.privacy().loaded(admin.getUniqueId()));
-    var seen = server.getCommandMap().tabComplete(seer, "le profile ");
+    var seen = server.getCommandMap().tabComplete(seer, "lea profile ");
     assertTrue(seen != null && seen.contains("Staff"), String.valueOf(seen));
   }
 }

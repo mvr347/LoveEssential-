@@ -134,7 +134,7 @@ messages:
       name: <gold>Дорога к приключениям
       color: '#B68CFF'
       spacing: '0.5'
-      command-player: /le rtp world
+      command-player: /lea rtp world
       command-console: spawn {player}
       search: искра
     buttons:

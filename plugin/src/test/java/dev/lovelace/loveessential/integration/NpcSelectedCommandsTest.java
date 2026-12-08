@@ -358,7 +358,7 @@ class NpcSelectedCommandsTest {
 
   @Test
   void theNpcListShowsCardsInTheWorkZoneAndFollowsTheLayoutStandard() throws Exception {
-    server.dispatchCommand(admin, "le npc");
+    server.dispatchCommand(admin, "lea npc");
     server.getScheduler().performTicks(2);
     var inventory = admin.getOpenInventory().getTopInventory();
     assertEquals(54, inventory.getSize());
@@ -375,7 +375,7 @@ class NpcSelectedCommandsTest {
 
   @Test
   void rightClickOnACardOpensItsActionsAndShiftRightTogglesIt() throws Exception {
-    server.dispatchCommand(admin, "le npc");
+    server.dispatchCommand(admin, "lea npc");
     server.getScheduler().performTicks(2);
     clickSlot(org.bukkit.event.inventory.ClickType.RIGHT, 19);
     var inventory = admin.getOpenInventory().getTopInventory();
@@ -385,7 +385,7 @@ class NpcSelectedCommandsTest {
     violations.addAll(dev.lovelace.loveessential.gui.GuiRules.unresolvedText(inventory));
     assertTrue(violations.isEmpty(), violations.toString());
 
-    server.dispatchCommand(admin, "le npc");
+    server.dispatchCommand(admin, "lea npc");
     server.getScheduler().performTicks(2);
     var target = npcs.all().stream().min(java.util.Comparator.comparingInt(n -> npcs.number(n.id()))).orElseThrow();
     clickSlot(org.bukkit.event.inventory.ClickType.SHIFT_RIGHT, 19);

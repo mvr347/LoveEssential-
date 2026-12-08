@@ -57,11 +57,11 @@ class GuiLayoutAuditTest {
     var commands =
         new ArrayList<>(
             List.of(
-                "le", "le module", "le help", "le npc", "le hologram", "le portal", "le nick",
-                "le recipes", "le starter edit", "le scoreboard", "le scoreboard edit", "le tab",
-                "le reports", "profile", "profile settings", "profile stats", "le msg",
-                "le ignore", "le traces", "vanish", "display", "secrets"));
-    for (String module : MODULES) commands.add("le module " + module);
+                "lea", "lea module", "lea help", "lea npc", "lea hologram", "lea portal", "lea nick",
+                "lea recipes", "lea starter edit", "lea scoreboard", "lea scoreboard edit", "lea tab",
+                "lea reports", "profile", "profile settings", "profile stats", "lea msg",
+                "lea ignore", "lea traces", "vanish", "display", "secrets"));
+    for (String module : MODULES) commands.add("lea module " + module);
     return commands;
   }
 
@@ -128,7 +128,7 @@ class GuiLayoutAuditTest {
   void menusReachedByButtonsFollowTheLayoutStandard() throws Exception {
     var player = server.addPlayer("Builder");
     player.setOp(true);
-    server.dispatchCommand(player, "le hologram create Первая строка");
+    server.dispatchCommand(player, "lea hologram create Первая строка");
     tick(40);
     var report = new TreeMap<String, Set<String>>();
     var seen = new HashSet<String>();

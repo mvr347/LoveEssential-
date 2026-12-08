@@ -45,7 +45,7 @@ public final class TabProperties {
     }
   }
 
-  /** Merged values and the source layer each value came from (shown by {@code /le tab debug}). */
+  /** Merged values and the source layer each value came from (shown by {@code /lea tab debug}). */
   public record Resolved(Map<String, String> values, Map<String, String> sources) {
     public Resolved {
       values = Map.copyOf(values);

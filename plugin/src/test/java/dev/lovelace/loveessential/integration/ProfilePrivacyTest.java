@@ -272,7 +272,7 @@ class ProfilePrivacyTest {
     for (String name : List.of("workbench", "enderchest", "craft", "ec"))
       assertNull(plugin.getCommand(name));
     var p = server.addPlayer("Visitor");
-    var root = server.getCommandMap().tabComplete(p, "le ");
+    var root = server.getCommandMap().tabComplete(p, "lea ");
     assertFalse(root.contains("workbench"));
     assertFalse(root.contains("enderchest"));
     assertNotNull(plugin.getCommand("crafts"));
@@ -655,7 +655,7 @@ class ProfilePrivacyTest {
   @Test
   void messageToYourselfIsRefusedWithAnUnderstandableText() throws Exception {
     var p = player("Lonely");
-    command(p, "le msg Lonely привет");
+    command(p, "lea msg Lonely привет");
     var seen = new StringBuilder();
     net.kyori.adventure.text.Component c;
     while ((c = p.nextComponentMessage()) != null)
@@ -676,7 +676,7 @@ class ProfilePrivacyTest {
         java.net.URI.create("https://textures.minecraft.net/texture/" + "b".repeat(64)).toURL());
     skin.setTextures(textures);
     target.setPlayerProfile(skin);
-    command(viewer, "le profile view Target");
+    command(viewer, "lea profile view Target");
     assertEquals(27, viewer.getOpenInventory().getTopInventory().getSize());
     var skull =
         (org.bukkit.inventory.meta.SkullMeta)
@@ -704,7 +704,7 @@ class ProfilePrivacyTest {
     assertFalse(
         viewer.getOpenInventory().getTopInventory() != null
             && viewer.getOpenInventory().getTopInventory().getSize() == 27);
-    assertFalse(server.getCommandMap().tabComplete(viewer, "le profile view ").contains("Owner"));
+    assertFalse(server.getCommandMap().tabComplete(viewer, "lea profile view ").contains("Owner"));
     command(owner, "profile");
     assertEquals(27, owner.getOpenInventory().getTopInventory().getSize());
     command(viewer, "profile list");

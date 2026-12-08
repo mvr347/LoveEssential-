@@ -10,7 +10,7 @@ messages:
     title: <gold>Инвентарь <dark_gray>| <yellow><player>
     owner: <gold><player>
     self: <yellow>Свой инвентарь откройте обычной клавишей инвентаря.
-    usage: <yellow>/le invsee <игрок> [view|edit]
+    usage: <yellow>/lea invsee <игрок> [view|edit]
     layout:
     - <gray>Ряды 1–3 — основной инвентарь.
     - <gray>Ряд 4 — панель быстрого доступа.

@@ -306,7 +306,7 @@ class ComfortHologramTest {
     var inv = p.getInventory();
     inv.setHelmet(new ItemStack(Material.DIAMOND_HELMET));
     inv.setItemInMainHand(new ItemStack(Material.CARVED_PUMPKIN));
-    command(p, "le hat");
+    command(p, "lea hat");
     assertEquals(Material.CARVED_PUMPKIN, inv.getHelmet().getType());
     assertEquals(Material.DIAMOND_HELMET, inv.getItemInMainHand().getType());
     inv.setItemInMainHand(new ItemStack(Material.STONE, 32));
@@ -368,7 +368,7 @@ class ComfortHologramTest {
     await(store.profile(p.getUniqueId(), "test.initial", "true"));
     server.getScheduler().performTicks(3);
     while (p.nextComponentMessage() != null) {}
-    command(p, "le sethome");
+    command(p, "lea sethome");
     await(store.profile(p.getUniqueId(), "test.barrier", "true"));
     assertTrue(
         await(store.get("place", "home:" + p.getUniqueId() + ":default", Gameplay.Place.class))
@@ -533,7 +533,7 @@ class ComfortHologramTest {
   @Test
   void createsWithGeneratedIdAndLocalizesTextThenEditsLinesThroughGui() throws Exception {
     var p = admin();
-    command(p, "le hologram create <gold>Первая строка");
+    command(p, "lea hologram create <gold>Первая строка");
     waitFor(() -> holograms.all().size() == 1);
     var old = holograms.all().iterator().next();
     String id = old.value().id();
@@ -610,15 +610,15 @@ class ComfortHologramTest {
   void tracePreferenceIsPersistentAndCommandsHaveCompletion() throws Exception {
     var p = admin();
     await(plugin.module("traces", true));
-    command(p, "le traces off");
+    command(p, "lea traces off");
     await(store.profile(p.getUniqueId(), "test.barrier", "true"));
     assertEquals(
         "false", await(store.profile(p.getUniqueId(), "loveessential.traces")).orElseThrow());
-    assertTrue(server.getCommandMap().tabComplete(p, "le hologram ").contains("edit"));
+    assertTrue(server.getCommandMap().tabComplete(p, "lea hologram ").contains("edit"));
     assertTrue(
         server
             .getCommandMap()
-            .tabComplete(p, "le ")
+            .tabComplete(p, "lea ")
             .containsAll(List.of("hat", "heal", "feed", "fly", "repair")));
     var visitor = server.addPlayer("Guest");
     visitor.setFoodLevel(1);

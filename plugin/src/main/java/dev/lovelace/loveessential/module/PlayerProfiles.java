@@ -1167,7 +1167,7 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     viewer.closeInventory();
     viewer.sendMessage(
         lang.render("messages.compose", Map.of("player", target.getName()))
-            .clickEvent(ClickEvent.suggestCommand("/le msg " + target.getName() + " ")));
+            .clickEvent(ClickEvent.suggestCommand("/lea msg " + target.getName() + " ")));
   }
 
   public ProfilePrivacy privacy() {
@@ -1395,6 +1395,8 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
         || value.contains("\r")
         || value.indexOf('\0') >= 0) return null;
     String root = value.split(" ", 2)[0];
+    // "lea" replaced the alias "le" (2026-12-08); a config saved with the old alias still has to find its command.
+    if (root.equals("le")) root = "lea";
     if (!root.contains(":")) root = owner.toLowerCase(Locale.ROOT) + ":" + root;
     var command = Bukkit.getPluginCommand(root);
     return command != null && command.getPlugin().getName().equalsIgnoreCase(owner)

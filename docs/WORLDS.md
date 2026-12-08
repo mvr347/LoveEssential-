@@ -8,16 +8,16 @@
 В игре или консоли:
 
 ```text
-/le worlds disable nether
-/le worlds disable end
-/le worlds status
+/lea worlds disable nether
+/lea worlds disable end
+/lea worlds status
 ```
 
 Включить обратно:
 
 ```text
-/le worlds enable nether
-/le worlds enable end
+/lea worlds enable nether
+/lea worlds enable end
 ```
 
 Алиас `/worlds` работает так же. Право администратора: `loveessential.worlds.admin`.
@@ -37,9 +37,9 @@ entry:
   fallback-world: world
 ```
 
-После ручного изменения файла выполните `/le reload`. Команды и меню сохраняют
+После ручного изменения файла выполните `/lea reload`. Команды и меню сохраняют
 настройки в этот же файл и применяют их сразу, без перезапуска.
-`/le worlds settings` или кнопка «Доступ к мирам и измерениям» в меню миров открывает
+`/lea worlds settings` или кнопка «Доступ к мирам и измерениям» в меню миров открывает
 общие переключатели. Эта же кнопка доступна в редакторе отдельного мира.
 
 ## Что именно отключается
@@ -60,13 +60,13 @@ LE не удаляет папки, не сбрасывает постройки 
 Загрузку ванильных измерений самим сервером при старте определяют настройки Paper;
 этот переключатель закрывает доступ, но не меняет эти внешние настройки.
 Чтобы освободить память, после эвакуации можно отдельно выгрузить пустой мир через
-существующее меню или `/le worlds unload <имя>`; папка останется.
+существующее меню или `/lea worlds unload <имя>`; папка останется.
 
 ## Закрыть отдельный мир
 
 ```text
-/le worlds disable arena
-/le worlds enable arena
+/lea worlds disable arena
+/lea worlds enable arena
 ```
 
 Или `entry.disabled-worlds: [arena]`. Команды принимают известные LE или загруженные
@@ -77,8 +77,8 @@ LE не удаляет папки, не сбрасывает постройки 
 ## Выключить только обычные порталы
 
 ```text
-/le worlds portals nether off
-/le worlds portals end off
+/lea worlds portals nether off
+/lea worlds portals end off
 ```
 
 При этом `enabled: true` сохраняет доступ к измерению по командам и через разрешённые

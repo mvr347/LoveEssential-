@@ -102,7 +102,7 @@ class ContentIntegrationTest {
   @Test
   void nativeRecipeEditorPreservesPdcAndUnregistersWhenDisabled() throws Exception {
     var p = admin();
-    command(p, "le recipes create sigil");
+    command(p, "lea recipes create sigil");
     var input = new ItemStack(Material.DIAMOND);
     input.editMeta(
         m ->
@@ -135,7 +135,7 @@ class ContentIntegrationTest {
     assertTrue(
         plugin
             .getCommand("loveessential")
-            .tabComplete(p, "le", new String[] {"recipes", "edit", ""})
+            .tabComplete(p, "lea", new String[] {"recipes", "edit", ""})
             .contains("sigil"));
   }
 
@@ -144,7 +144,7 @@ class ContentIntegrationTest {
     var p = admin();
     assertFalse(LoveEssentialPlugin.MODULES.contains("customgui"));
     assertNull(plugin.getCommand("customgui"));
-    command(p, "le crafts");
+    command(p, "lea crafts");
     click(p, p.getOpenInventory().getTopInventory().getSize() - 3, false);
     var editorInventory = p.getOpenInventory().getTopInventory();
     assertNotNull(editorInventory);
@@ -209,7 +209,7 @@ class ContentIntegrationTest {
             .getFirst()
             .item(lang)
             .getType());
-    command(p, "le recipes");
+    command(p, "lea recipes");
     click(p, 22, true);
     click(p, 33, false);
     click(p, 20, false);

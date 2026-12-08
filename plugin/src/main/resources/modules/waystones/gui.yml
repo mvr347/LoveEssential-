@@ -67,7 +67,7 @@ messages:
     descriptions:
       waystones:
       - <gray>Столбы быстрого перемещения и выбор направлений.
-      - '<gray>Настройка: /le waystone edit'
+      - '<gray>Настройка: /lea waystone edit'
 buttons:
   models:
     title: <gold>Общий каталог моделей

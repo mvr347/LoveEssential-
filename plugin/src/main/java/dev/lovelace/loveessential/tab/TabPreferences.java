@@ -6,7 +6,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Personal TAB toggles ({@code /le tab nametag toggle}, {@code /le tab bossbar toggle}), remembered
+ * Personal TAB toggles ({@code /lea tab nametag toggle}, {@code /lea tab bossbar toggle}), remembered
  * in SQLite. Reads come from a cache filled when the player joins; before that the defaults apply.
  * Main thread only.
  */

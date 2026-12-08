@@ -56,6 +56,6 @@ messages:
       amount: <yellow>Введите количество этого предмета в стартовом наборе (1–2304).
       recipe-id: <yellow>Введите ID нового рецепта — латиница, цифры, _ и -.
     recipe-input-context: <gold>Редактор крафтов и стартового набора
-    recipe-usage: <yellow>/le recipes [create|edit|open|delete] ID; /le starter [preview|claim|edit]
+    recipe-usage: <yellow>/lea recipes [create|edit|open|delete] ID; /lea starter [preview|claim|edit]
     delete-recipe: <red>Удалить рецепт
     delete-recipe-help: <gray>Удалить рецепт с подтверждением; крафт сразу станет недоступен.
