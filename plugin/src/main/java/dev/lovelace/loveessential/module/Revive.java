@@ -868,6 +868,7 @@ public final class Revive implements Listener, AutoCloseable, DownedOracle, Revi
         && !love.territorialAccess(helper, downed.getLocation())) return "revive.refused-claim";
     long cooldown = (long) number("start-cooldown", 0, 0, 3600) * 1000;
     if (cooldown > 0
+        && !Bypass.active(helper)
         && System.currentTimeMillis() - lastStart.getOrDefault(helper.getUniqueId(), 0L) < cooldown)
       return "revive.refused-cooldown";
     if (!canPay(helper)) return "revive.no-funds";

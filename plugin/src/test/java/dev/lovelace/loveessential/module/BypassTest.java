@@ -55,4 +55,19 @@ class BypassTest {
     new Bypass().quit(new PlayerQuitEvent(p, net.kyori.adventure.text.Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED));
     assertFalse(Bypass.active(p));
   }
+
+  @Test
+  void aSavedRecordsActorBypassesOnlyWhenItIsAnOnlineSwitchedOnPlayer() {
+    var holder = MockBukkit.createMockPlugin("Holder");
+    var p = server.addPlayer();
+    p.addAttachment(holder, Bypass.PERMISSION, true);
+    String actor = p.getUniqueId().toString();
+    assertFalse(Bypass.activeActor(actor));
+    Bypass.toggle(p);
+    assertTrue(Bypass.activeActor(actor));
+    // Labels of non-players, nothing at all and unknown UUIDs never bypass.
+    assertFalse(Bypass.activeActor("provider"));
+    assertFalse(Bypass.activeActor(null));
+    assertFalse(Bypass.activeActor(java.util.UUID.randomUUID().toString()));
+  }
 }

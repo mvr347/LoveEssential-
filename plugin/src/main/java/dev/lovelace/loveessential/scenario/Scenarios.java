@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.scenario;
 
+import dev.lovelace.loveessential.module.Bypass;
 import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.api.*;
 import dev.lovelace.loveessential.condition.*;
@@ -123,7 +124,7 @@ public final class Scenarios implements Listener, AutoCloseable {
   public CompletableFuture<Void> save(
       Rule rule, long revision, String actor, Map<String, String> values) {
     validate(rule, plugin.getConfig().getInt("scenarios.max-steps", 32));
-    if (revision == 0 && rules.size() >= plugin.getConfig().getInt("scenarios.max-rules", 256))
+    if (revision == 0 && !Bypass.activeActor(actor) && rules.size() >= plugin.getConfig().getInt("scenarios.max-rules", 256))
       throw new IllegalArgumentException("scenarios.limit");
     for (var step : rule.steps())
       if (!actions.known(step.action().type())) throw new IllegalArgumentException("errors.input");

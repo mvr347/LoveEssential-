@@ -654,7 +654,7 @@ public final class Comfort implements Listener, AutoCloseable {
     int below = rideDepth(target);
     if (below < 0) throw new IllegalArgumentException("comfort.ride-target");
     // The rider may carry a tower of their own: count everybody who ends up in the stack, not only the rider.
-    if (below + 1 + 1 + riderChain(p) > plugin.getConfig().getInt("sitride.ride-max-stack", 4))
+    if (!Bypass.active(p) && below + 1 + 1 + riderChain(p) > plugin.getConfig().getInt("sitride.ride-max-stack", 4))
       throw new IllegalArgumentException("comfort.ride-stack");
     if (target instanceof Player other
         && (!p.canSee(other)

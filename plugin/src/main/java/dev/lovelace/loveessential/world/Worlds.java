@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.world;
 
+import dev.lovelace.loveessential.module.Bypass;
 import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.api.*;
 import dev.lovelace.loveessential.dialog.NativeDialogs;
@@ -239,7 +240,7 @@ public final class Worlds implements Listener, AutoCloseable {
       throw new IllegalArgumentException("errors.conflict");
     if (definitions.containsKey(name) || !busy.add(name))
       throw new IllegalArgumentException("errors.conflict");
-    if (definitions.size() >= plugin.getConfig().getInt("worlds.max-worlds", 64)) {
+    if (!Bypass.activeActor(actor) && definitions.size() >= plugin.getConfig().getInt("worlds.max-worlds", 64)) {
       busy.remove(name);
       throw new IllegalArgumentException("worlds.limit");
     }

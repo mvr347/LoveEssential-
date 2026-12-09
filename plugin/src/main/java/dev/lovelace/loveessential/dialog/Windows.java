@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.dialog;
 
+import dev.lovelace.loveessential.module.Bypass;
 import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.api.*;
 import dev.lovelace.loveessential.condition.ActionEngine;
@@ -163,6 +164,7 @@ public final class Windows {
     if (d.answers().size() > 12
         || d.inputs().size() > 8
         || revision == 0
+            && !Bypass.activeActor(actor)
             && definitions.size() >= plugin.getConfig().getInt("dialogs.max-definitions", 256))
       throw new IllegalArgumentException("windows.limit");
     var ids = new HashSet<String>();
