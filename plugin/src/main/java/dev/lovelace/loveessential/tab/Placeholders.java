@@ -79,7 +79,7 @@ public final class Placeholders {
     unresolvedWarning = warning;
   }
 
-  /** Tokens that stayed unresolved since the last {@link #clear()}, for {@code /le tab debug}. */
+  /** Tokens that stayed unresolved since the last {@link #clear()}, for {@code /lea tab debug}. */
   public Set<String> unresolvedTokens() {
     return Set.copyOf(unresolved);
   }
@@ -188,7 +188,7 @@ public final class Placeholders {
   private boolean missingPapiReported;
 
   /**
-   * Remembers a token that produced nothing, for {@code /le tab debug}. Absent plugins make many
+   * Remembers a token that produced nothing, for {@code /lea tab debug}. Absent plugins make many
    * tokens legitimately empty, so only a missing PlaceholderAPI itself is logged, and only once.
    */
   private void noteUnresolved(String token, String reason) {

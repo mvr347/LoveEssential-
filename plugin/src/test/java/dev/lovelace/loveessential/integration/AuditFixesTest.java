@@ -206,7 +206,7 @@ class AuditFixesTest {
   @Test
   void moduleToggleTilesShowNoRawMarkup() throws Exception {
     var p = admin();
-    for (String command : List.of("le module npc", "le module hologram", "le")) {
+    for (String command : List.of("lea module npc", "lea module hologram", "lea")) {
       server.dispatchCommand(p, command);
       server.getScheduler().performTicks(2);
       var top = p.getOpenInventory().getTopInventory();

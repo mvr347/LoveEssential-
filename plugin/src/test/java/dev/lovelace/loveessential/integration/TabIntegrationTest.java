@@ -139,7 +139,7 @@ class TabIntegrationTest {
             return false;
           }
         });
-    server.dispatchCommand(alice, "le nick color #ff0000");
+    server.dispatchCommand(alice, "lea nick color #ff0000");
     waitFor(() -> nick.settings(alice).colors().size() == 1);
     settle(40);
     var name = alice.playerListName();

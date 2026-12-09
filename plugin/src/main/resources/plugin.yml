@@ -16,7 +16,7 @@ commands:
     description: Путевые столбы и быстрое перемещение
   loveessential:
     aliases:
-    - le
+    - lea
     - лавэссеншиал
   npc:
     aliases:
@@ -136,6 +136,9 @@ commands:
 permissions:
   loveessential.calamities.admin:
     description: Запуск, остановка и настройка бедствий
+    default: op
+  loveessential.bypass:
+    description: Режим /lea bypass - снимает лимиты, перерывы и цены LoveEssential
     default: op
   loveessential.waystones.admin:
     description: Создание и настройка путевых столбов

@@ -528,6 +528,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
   private void startServices() {
     MainThread.require();
     if (module("npc")) npcs.start();
+    getServer().getPluginManager().registerEvents(new dev.lovelace.loveessential.module.Bypass(), this);
     gameplay.start();
     nicknames.start();
     messages.start();
@@ -537,6 +538,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
     if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
       expansion =
           new LoveExpansion(this, placeholders, lang, love, gameplay::afk, gameplay::vanished);
+      expansion.waystoneOpened(gameplay.waystones()::openedText);
       expansion.register();
     }
     getServer()
@@ -928,6 +930,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
     MainThread.require();
     synchronized (startupResources) { stopping = true; }
     ready = false;
+    dev.lovelace.loveessential.module.Bypass.clear();
     MainThread.stop(this);
     try {
       closeSafely("open-menus", this::closeOwnedMenus);

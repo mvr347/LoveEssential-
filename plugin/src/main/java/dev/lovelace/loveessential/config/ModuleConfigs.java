@@ -373,7 +373,7 @@ public final class ModuleConfigs {
       String path = "messages.help.npc-commands";
       var oldHelp = List.of(
           "<gold>Редактор NPC",
-          "<gray>/le npc create <id>; /le npc delete <id> confirm",
+          "<gray>/lea npc create <id>; /lea npc delete <id> confirm",
           "<gray>/npc import citizens [номер|all] — перенести NPC из plugins/Citizens/saves.yml",
           "<gray>/npc sel [id] — выбрать NPC (смотря на него); /npc rename <имя> — переименовать, &-цвета работают",
           "<gray>/npc wizard; /npc edit <id>",
@@ -382,7 +382,7 @@ public final class ModuleConfigs {
           "<gray>/npc dialog node|answer|start|answer-condition|answer-actions",
           "<gray>/npc save; /npc publish; /npc preview",
           "<gray>/npc delete <id> confirm",
-          "<gray>/le npc — список, создание и удаление через меню");
+          "<gray>/lea npc — список, создание и удаление через меню");
       if (gui.getStringList(path).equals(oldHelp) && defaults.isList(path))
         gui.set(path, defaults.getStringList(path));
     }

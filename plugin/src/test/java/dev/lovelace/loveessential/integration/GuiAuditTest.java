@@ -73,12 +73,12 @@ class GuiAuditTest {
   @Test
   void directAdminEditorHasNoInventedProfileParent() throws Exception {
     var player = admin();
-    server.dispatchCommand(player, "le scoreboard edit");
+    server.dispatchCommand(player, "lea scoreboard edit");
     var inventory = player.getOpenInventory().getTopInventory();
     assertInstanceOf(GuiLayout.class, inventory.getHolder());
     assertTrue(name(player, inventory.getSize() - 1).contains("Закрыть"));
     assertFalse(name(player, inventory.getSize() - 2).contains("Назад"));
-    server.dispatchCommand(player, "le scoreboard settings");
+    server.dispatchCommand(player, "lea scoreboard settings");
     assertSame(inventory, player.getOpenInventory().getTopInventory());
   }
 
@@ -364,7 +364,7 @@ class GuiAuditTest {
   @Test
   void playerCannotOpenAdministrativeModuleRoot() {
     var player = server.addPlayer("Visitor");
-    server.dispatchCommand(player, "le");
+    server.dispatchCommand(player, "lea");
     assertTrue(
         player.getOpenInventory().getTopInventory() == null
             || !(player.getOpenInventory().getTopInventory().getHolder() instanceof GuiLayout));
@@ -373,7 +373,7 @@ class GuiAuditTest {
   @Test
   void emptyNpcListHasItsControlsInTheHeaderAndDirectOpenHasNoBack() {
     var player = admin();
-    server.dispatchCommand(player, "le npc");
+    server.dispatchCommand(player, "lea npc");
     var inventory = player.getOpenInventory().getTopInventory();
     // The list keeps its 54 slots: create, filter and sort sit in the header (three controls: slots 2, 4, 6).
     assertEquals(54, inventory.getSize());

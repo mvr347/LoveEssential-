@@ -2053,6 +2053,14 @@ bindings:
   path: menus.gui-wizard-title.labels.wizard.conditions.weather
 - module: npc
   file: gui.yml
+  key: wizard.conditions.placeholder
+  path: menus.gui-wizard-title.labels.wizard.conditions.placeholder
+- module: npc
+  file: gui.yml
+  key: wizard.parameters.equals
+  path: menus.gui-wizard-title.labels.wizard.parameters.equals
+- module: npc
+  file: gui.yml
   key: wizard.conditions.balance
   path: menus.gui-wizard-title.labels.wizard.conditions.balance
 - module: npc
@@ -4248,22 +4256,22 @@ updates:
   path: messages.help.overview
   previous:
   - <gold>LoveEssential <dark_gray>| <yellow>Команды
-  - <gray>/le — панель управления; /le help — все команды
-  - <gray>/le npc create <id>; /le npc edit <id>; /le npc delete <id> confirm
-  - <gray>/le home [имя]; /le sethome [имя]; /le delhome [имя]; /le homes
-  - <gray>/le skin <имя>; /le spawn [имя]; /le setspawn [имя]
-  - <gray>/le tpa <игрок>; /le tpahere <игрок>; /le tpaccept; /le tpdeny; /le back
-  - <gray>/le afk; /le vanish; /le sit; /le ride; /le profile
-  - <gray>/le portal; /le hologram — управление объектами
-  - <gray>/le module [имя] [enable|disable|settings|info|reload]
-  - <gray>/le tab — настройки; /le tab export — выгрузить настройки в tab-export.yml
-  - <gray>/le integrations; /le reload; /le backup
+  - <gray>/lea — панель управления; /lea help — все команды
+  - <gray>/lea npc create <id>; /lea npc edit <id>; /lea npc delete <id> confirm
+  - <gray>/lea home [имя]; /lea sethome [имя]; /lea delhome [имя]; /lea homes
+  - <gray>/lea skin <имя>; /lea spawn [имя]; /lea setspawn [имя]
+  - <gray>/lea tpa <игрок>; /lea tpahere <игрок>; /lea tpaccept; /lea tpdeny; /lea back
+  - <gray>/lea afk; /lea vanish; /lea sit; /lea ride; /lea profile
+  - <gray>/lea portal; /lea hologram — управление объектами
+  - <gray>/lea module [имя] [enable|disable|settings|info|reload]
+  - <gray>/lea tab — настройки; /lea tab export — выгрузить настройки в tab-export.yml
+  - <gray>/lea integrations; /lea reload; /lea backup
   - <gray>Короткие команды и русские псевдонимы также доступны.
-  value: <gold>LoveEssential <dark_gray>· <gray>/le help — доступные команды
+  value: <gold>LoveEssential <dark_gray>· <gray>/lea help — доступные команды
 - module: npc
   file: gui.yml
   path: menus.gui-wizard-title.labels.wizard.prompt-value
-  previous: <yellow>Введите значение в чат или /le input <значение>.
+  previous: <yellow>Введите значение в чат или /lea input <значение>.
   value: <yellow>Введите значение в чат.
 - module: npc
   file: gui.yml
@@ -4283,12 +4291,12 @@ updates:
 - module: npc
   file: gui.yml
   path: messages.gui.prompt-value
-  previous: <yellow>Введите значение в чат или /le input значение. Символ - очищает текстовое значение.
+  previous: <yellow>Введите значение в чат или /lea input значение. Символ - очищает текстовое значение.
   value: <yellow>Введите значение в чат. Символ - очищает текстовое значение.
 - module: npc
   file: gui.yml
   path: messages.gui.prompt-cancel
-  previous: '<gray>Для возврата в меню: <white>cancel <gray>или <white>/le input cancel<gray>. Время ввода — 3 минуты.'
+  previous: '<gray>Для возврата в меню: <white>cancel <gray>или <white>/lea input cancel<gray>. Время ввода — 3 минуты.'
   value: <gray>Для возврата используйте кнопку [Отмена] в чате. Время ввода — 3 минуты.
 - module: npc
   file: gui.yml
@@ -4303,7 +4311,7 @@ updates:
 - module: npc
   file: gui.yml
   path: messages.input.delivery
-  previous: <gray>Напишите ответ в чат или /le input значение. Ожидание — 3 минуты.
+  previous: <gray>Напишите ответ в чат или /lea input значение. Ожидание — 3 минуты.
   value: <gray>Напишите ответ в чат. Ожидание — 3 минуты.
 - module: npc
   file: gui.yml

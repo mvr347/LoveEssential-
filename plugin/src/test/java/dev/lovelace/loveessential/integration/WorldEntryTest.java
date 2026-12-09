@@ -69,14 +69,14 @@ class WorldEntryTest {
 
   @Test void gameAndConsoleCommandsPersistAcrossReloadAndCoverCustomDimensionNames() throws Exception {
     var p=admin();
-    assertTrue(server.dispatchCommand(p,"le worlds disable nether"));
+    assertTrue(server.dispatchCommand(p,"lea worlds disable nether"));
     waitFor(() -> !ext.worlds.entry.allowed(nether));
     assertFalse(YamlConfiguration.loadConfiguration(configFile()).getBoolean("entry.nether.enabled"));
     settingsIdle();
     await(plugin.reloadSettings());
     assertFalse(ext.worlds.entry.allowed(nether));
     assertTrue(ext.worlds.entry.allowed(end));
-    assertTrue(server.dispatchCommand(server.getConsoleSender(),"le worlds enable nether"));
+    assertTrue(server.dispatchCommand(server.getConsoleSender(),"lea worlds enable nether"));
     waitFor(() -> ext.worlds.entry.allowed(nether));
     assertFalse(move(p,nether,PlayerTeleportEvent.TeleportCause.COMMAND).isCancelled());
   }

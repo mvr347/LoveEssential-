@@ -85,8 +85,13 @@ public record Waystone(
   /** Largest own radius for the walk-up opening, in blocks. */
   public static final double MAX_RADIUS = 32;
 
-  /** How a player opens the stone: always open, by walking near, by a click, or for coins. */
-  public static final Set<String> ACTIVATIONS = Set.of("open", "near", "click", "paid");
+  /**
+   * How a player opens the stone: always open, by walking near, by a click, for coins, or by a click made close to it
+   * ("near-click", 2026-12-08). The order of {@link #EDITOR_MODES} is the order of the editor's choice list.
+   */
+  public static final List<String> EDITOR_MODES = List.of("open", "near", "click", "paid", "near-click");
+
+  public static final Set<String> ACTIVATIONS = Set.copyOf(EDITOR_MODES);
 
   /** Multiplier applied to the whole model; 1 for legacy records that stored none (0). */
   public double factor() {

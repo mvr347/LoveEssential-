@@ -14,6 +14,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.*;
 import net.kyori.adventure.text.Component;
+import dev.lovelace.loveessential.module.Bypass;
 import org.bukkit.*;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
@@ -106,7 +107,7 @@ public final class Waystones implements Listener, AutoCloseable {
     final Location start;
     final long due;
     LoveEconomy chargedBy;
-    boolean loading, moving, settled;
+    boolean loading, moving, settled, faded;
 
     Flight(Player p, Waystone from, Waystone to, Waystone.Route route, long due) {
       player = p;
@@ -724,6 +725,25 @@ public final class Waystones implements Listener, AutoCloseable {
     return numbers.getOrDefault(id, 0);
   }
 
+  /**
+   * Placeholder value for {@code %loveessential_waystone_opened_<number>%}: "true" when the player may use the stone (opened it,
+   * or it is always open or discovery is off), "false" when it is still closed, empty when the number is unknown or the player's
+   * opened set is not loaded yet (an empty value is "unknown", not "closed": a visibility rule must not hide on it). Main thread.
+   */
+  public String openedText(Player p, String number) {
+    MainThread.require();
+    if (number == null || !number.matches("[1-9][0-9]{0,9}")) return "";
+    String id = numbers.entrySet().stream()
+        .filter(e -> e.getValue().toString().equals(number))
+        .map(Map.Entry::getKey)
+        .findFirst()
+        .orElse(null);
+    var n = id == null ? null : nodes.get(id);
+    if (n == null) return "";
+    if (discovery() && !modeOf(n.value()).equals("open") && seen.get(p.getUniqueId()) == null) return "";
+    return Boolean.toString(opened(p, n.value()));
+  }
+
   private String byNumber(String value) {
     return numbers.entrySet().stream()
         .filter(e -> e.getValue().toString().equals(value))
@@ -895,7 +915,8 @@ public final class Waystones implements Listener, AutoCloseable {
         lang.text("waystones.act-open"),
         lang.text("waystones.act-near"),
         lang.text("waystones.act-click"),
-        lang.text("waystones.act-paid"));
+        lang.text("waystones.act-paid"),
+        lang.text("waystones.act-near-click"));
   }
 
   private static String trimNumber(double value) {
@@ -1100,8 +1121,9 @@ public final class Waystones implements Listener, AutoCloseable {
                 "waystones.place",
                 v -> {
                   staff(p);
-                  if (nodes.size() + writing.size()
-                      >= plugin.getConfig().getInt("waystones.max-stones", 100))
+                  if (!Bypass.active(p)
+                      && nodes.size() + writing.size()
+                          >= plugin.getConfig().getInt("waystones.max-stones", 100))
                     throw new IllegalArgumentException("waystones.limit");
                   Model chosen = chosenModel(v.get("style"), v.get("model"));
                   String style = chosen.style();
@@ -1140,8 +1162,9 @@ public final class Waystones implements Listener, AutoCloseable {
                                       return;
                                     }
                                     String id = number.toString();
-                                    if (nodes.size() + writing.size()
-                                        >= plugin.getConfig().getInt("waystones.max-stones", 100)) {
+                                    if (!Bypass.active(p)
+                                        && nodes.size() + writing.size()
+                                            >= plugin.getConfig().getInt("waystones.max-stones", 100)) {
                                       lang.send(p, "waystones.limit");
                                       return;
                                     }
@@ -1170,6 +1193,39 @@ public final class Waystones implements Listener, AutoCloseable {
         this::admin);
   }
 
+  /**
+   * Moves the stone to the administrator's block (2026-12-08). Number, routes, model and settings stay; the arrival point keeps
+   * its offset from the stone. The same two-block rule as for a new stone applies, and the stone itself is not a neighbour.
+   */
+  private void relocate(Player p, String id) {
+    staff(p);
+    var n = node(id);
+    var at = p.getLocation().getBlock().getLocation().add(.5, 0, .5);
+    at.setYaw(n.anchor().yaw());
+    if (all().stream()
+        .anyMatch(
+            other ->
+                !other.id().equals(id)
+                    && other.anchor().world().equals(at.getWorld().getUID())
+                    && other.anchor().location().distanceSquared(at) < 4))
+      throw new IllegalArgumentException("waystones.overlap");
+    var from = n.anchor();
+    var moved = n.withAnchor(Position.of(at));
+    var arrival = n.arrival();
+    // Keep the arrival's offset when both points are in one world, otherwise stand it two blocks in front of the new place.
+    Position next =
+        from.world().equals(arrival.world()) && from.world().equals(at.getWorld().getUID())
+            ? new Position(
+                arrival.world(),
+                at.getX() + (arrival.x() - from.x()),
+                at.getY() + (arrival.y() - from.y()),
+                at.getZ() + (arrival.z() - from.z()),
+                arrival.yaw(),
+                arrival.pitch())
+            : Position.of(at.clone().add(at.getDirection().setY(0).normalize().multiply(2)));
+    save(p, moved.withArrival(clearOfModel(moved, next)), nodes.get(id).revision(), () -> editor(p, id));
+  }
+
   private void editor(Player p, String id) {
     staff(p);
     var n = node(id);
@@ -1178,7 +1234,8 @@ public final class Waystones implements Listener, AutoCloseable {
     m.reopen = () -> editor(p, id);
     // Five actions in the middle of the work row (slots 9-17 of a 27-slot menu), in the order an
     // administrator normally goes: look, directions, arrival, turn, visit.
-    int[] columns = {2, 3, 4, 5, 6};
+    // Six buttons now; the side walls stay empty and the gap sits in the middle.
+    int[] columns = {1, 2, 3, 5, 6, 7};
     button(m, 9 + columns[0], "appearance", () -> appearance(p, n));
     button(m, 9 + columns[1], "directions", () -> routes(p, id, 0));
     button(
@@ -1194,6 +1251,11 @@ public final class Waystones implements Listener, AutoCloseable {
     button(
         m,
         9 + columns[3],
+        "move",
+        () -> relocate(p, id));
+    button(
+        m,
+        9 + columns[4],
         "rotate",
         () -> {
           var a = n.anchor();
@@ -1204,7 +1266,7 @@ public final class Waystones implements Listener, AutoCloseable {
               nodes.get(id).revision(),
               () -> editor(p, id));
         });
-    button(m, 9 + columns[4], "visit", () -> p.teleport(n.arrival().location()));
+    button(m, 9 + columns[5], "visit", () -> p.teleport(n.arrival().location()));
     // Deleting is a header control, away from the everyday buttons.
     button(
         m,
@@ -1239,7 +1301,7 @@ public final class Waystones implements Listener, AutoCloseable {
     String currentMode =
         n.activation() == null || n.activation().isBlank()
             ? modes.get(0)
-            : modes.get(1 + List.of("open", "near", "click", "paid").indexOf(n.activation()));
+            : modes.get(1 + Waystone.EDITOR_MODES.indexOf(n.activation()));
     fields.add(
         NativeDialogs.Field.select(
             "activation", lang.render("waystones.activation"), currentMode, modes));
@@ -1281,7 +1343,7 @@ public final class Waystones implements Listener, AutoCloseable {
                   String style = chosen.style();
                   if (style.equals("itemsadder")) customItem(chosen.item());
                   int modeIndex = Math.max(0, modes.indexOf(v.get("activation")));
-                  String mode = modeIndex == 0 ? "" : List.of("open", "near", "click", "paid").get(modeIndex - 1);
+                  String mode = modeIndex == 0 ? "" : Waystone.EDITOR_MODES.get(modeIndex - 1);
                   long cost = number(v, "act_cost", 0, 1_000_000_000L);
                   var next =
                       n.withAppearance(
@@ -1559,7 +1621,7 @@ public final class Waystones implements Listener, AutoCloseable {
 
   /** Whether the player may use the stone: discovery is off, the stone is always open, or the player opened it. */
   private boolean opened(Player p, Waystone n) {
-    if (!discovery() || modeOf(n).equals("open")) return true;
+    if (!discovery() || modeOf(n).equals("open") || Bypass.active(p)) return true;
     var set = seen.get(p.getUniqueId());
     return set != null && set.contains(n.id());
   }
@@ -1621,8 +1683,49 @@ public final class Waystones implements Listener, AutoCloseable {
     p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, .6f, 1.5f);
     p.spawnParticle(
         Particle.END_ROD, n.anchor().location().add(0, 1.2, 0), 24, .3, .6, .3, .02);
+    animateOpening(p, n);
     updateLabels(p, n.id());
     return true;
+  }
+
+  /**
+   * The opening show (2026-12-08): a rising particle spiral around the stone with a bell and a chime on top of the beacon
+   * sound. Only the player who opened it sees it. The task stops when the player leaves, the module closes or the
+   * stone is gone, so it never outlives its audience.
+   */
+  private void animateOpening(Player p, Waystone n) {
+    var cfg = plugin.getConfig();
+    if (!cfg.getBoolean("waystones.discovery.animation.enabled", true)) return;
+    int ticks = Math.clamp(cfg.getInt("waystones.discovery.animation.ticks", 30), 5, 100);
+    Particle type;
+    try {
+      type = Particle.valueOf(cfg.getString("waystones.discovery.animation.particle", "END_ROD").toUpperCase(java.util.Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      type = Particle.END_ROD;
+    }
+    final Particle shown = type;
+    var base = n.anchor().location();
+    double height = Math.max(1, n.factor() * 2);
+    p.playSound(base, Sound.BLOCK_BELL_USE, .7f, 1.2f);
+    var task = new org.bukkit.scheduler.BukkitRunnable() {
+      int tick;
+
+      @Override
+      public void run() {
+        if (closed || !p.isOnline() || !nodes.containsKey(n.id()) || tick >= ticks) {
+          cancel();
+          return;
+        }
+        double progress = tick / (double) ticks, angle = tick * .55;
+        for (int arm = 0; arm < 2; arm++) {
+          double a = angle + arm * Math.PI;
+          p.spawnParticle(shown, base.getX() + Math.cos(a) * .9, base.getY() + progress * height, base.getZ() + Math.sin(a) * .9, 1, 0, 0, 0, 0);
+        }
+        if (tick == ticks / 2) p.playSound(base, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .8f, 1.4f);
+        tick++;
+      }
+    };
+    task.runTaskTimer(plugin, 1L, 1L);
   }
 
   /** Shows the label that matches the player's state and hides the other one, for one stone. */
@@ -1727,6 +1830,12 @@ public final class Waystones implements Listener, AutoCloseable {
                                 "/waystone pay " + number(n.id())))));
         return;
       }
+      // "near-click" stones open by a click only close to the stone: the plain interact radius is wider than the opening one.
+      if (mode.equals("near-click")) {
+        double reach = n.radius() > 0 ? n.radius() : plugin.getConfig().getDouble("waystones.discovery.radius", 4);
+        if (p.getLocation().distanceSquared(n.anchor().location()) > reach * reach)
+          throw new IllegalArgumentException("waystones.near-click");
+      }
       // "near" stones also open on a click, so a player who stands at one is never told to wait for the scan.
       discover(p, n);
     }
@@ -1813,12 +1922,22 @@ public final class Waystones implements Listener, AutoCloseable {
     MenuStyle.open(p, m.inventory);
   }
 
-  private String status(Player p, Waystone.Route route, Waystone destination) {
+  /** The route as this player pays and waits for it: free, instant and without a permission under {@code /lea bypass}. */
+  private Waystone.Route effective(Player p, Waystone.Route r) {
+    return Bypass.active(p) ? new Waystone.Route(r.target(), 0, 0, 0, "") : r;
+  }
+
+  private boolean cooling(Player p) {
+    return !Bypass.active(p) && cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
+  }
+
+  private String status(Player p, Waystone.Route original, Waystone destination) {
+    var route = effective(p, original);
     String state = "available";
     try {
       if (!route.permission().isBlank() && !p.hasPermission(route.permission()))
         state = "permission";
-      else if (cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis())
+      else if (cooling(p))
         state = "cooldown";
       else if (route.cost() > 0 && love.economy().filter(e -> e.has(p, route.cost())).isEmpty())
         state = "funds";
@@ -1836,14 +1955,15 @@ public final class Waystones implements Listener, AutoCloseable {
     if (!near(p, n) || flights.containsKey(p.getUniqueId()) || loading.contains(p.getUniqueId()))
       throw new IllegalArgumentException("waystones.busy");
     var r =
-        n.routes().stream()
-            .filter(a -> a.target().equals(target))
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("waystones.not-found"));
+        effective(
+            p,
+            n.routes().stream()
+                .filter(a -> a.target().equals(target))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("waystones.not-found")));
     if (!opened(p, to)) throw new IllegalArgumentException("waystones.locked");
     check(p, r, to);
-    if (cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis())
-      throw new IllegalArgumentException("waystones.cooling");
+    if (cooling(p)) throw new IllegalArgumentException("waystones.cooling");
     if (r.cost() > 0 && love.economy().filter(e -> e.has(p, r.cost())).isEmpty())
       throw new IllegalArgumentException("waystones.no-funds");
     flights.put(p.getUniqueId(), new Flight(p, n, to, r, ticks + r.warmup() * 20L));
@@ -1951,6 +2071,7 @@ public final class Waystones implements Listener, AutoCloseable {
                             f.chargedBy = economy;
                           }
                           f.moving = true;
+                          fade(f);
                           try {
                             platform
                                 .move(f.player, at)
@@ -1970,10 +2091,25 @@ public final class Waystones implements Listener, AutoCloseable {
     }
   }
 
+  /**
+   * Darkens the screen around the jump (2026-12-08): a vanilla blindness effect needs no resource pack. It starts at the
+   * departure and runs on after the arrival, so the world pops in behind the dark; a failed jump takes it off again.
+   */
+  private void fade(Flight f) {
+    var cfg = plugin.getConfig();
+    if (!cfg.getBoolean("waystones.teleport-fade.enabled", true)) return;
+    int ticks = Math.clamp(cfg.getInt("waystones.teleport-fade.ticks", 30), 5, 200);
+    f.faded =
+        f.player.addPotionEffect(
+            new org.bukkit.potion.PotionEffect(
+                org.bukkit.potion.PotionEffectType.BLINDNESS, ticks, 0, false, false, false));
+  }
+
   private void finish(Flight f, boolean arrived) {
     if (f.settled) return;
     f.settled = true;
     flights.remove(f.player.getUniqueId(), f);
+    if (!arrived && f.faded) f.player.removePotionEffect(org.bukkit.potion.PotionEffectType.BLINDNESS);
     if (!arrived && f.chargedBy != null) {
       if (f.player.isOnline()) {
         try {
@@ -1992,6 +2128,7 @@ public final class Waystones implements Listener, AutoCloseable {
       } else refund(f.player.getUniqueId(), f.route.cost());
     }
     if (arrived) {
+      // The route of a bypassing player already has no cooldown (see effective), so nothing is stored for them.
       long until = System.currentTimeMillis() + f.route.cooldown() * 1000L;
       cooldowns.put(f.player.getUniqueId(), until);
       store

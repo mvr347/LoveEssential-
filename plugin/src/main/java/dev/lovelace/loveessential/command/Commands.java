@@ -4,6 +4,7 @@ import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.api.*;
 import dev.lovelace.loveessential.integration.LoveBridge;
 import dev.lovelace.loveessential.lang.Lang;
+import dev.lovelace.loveessential.module.Bypass;
 import dev.lovelace.loveessential.module.Gameplay;
 import dev.lovelace.loveessential.npc.*;
 import dev.lovelace.loveessential.storage.SqliteStore;
@@ -175,6 +176,10 @@ public final class Commands implements CommandExecutor, TabCompleter {
             admin(sender);
             reload(sender);
           }
+          case "bypass", "обход" -> {
+            if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.player-only");
+            lang.send(p, Bypass.toggle(p) ? "bypass.on" : "bypass.off");
+          }
           case "module", "модуль" -> {
             admin(sender);
             if (args.length < 2) {
@@ -287,7 +292,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
         plugin.requireAccess("nickname", p);
         if (args.length == 0) menus.direct(p, () -> menus.nickname(p));
         else if (args[0].equalsIgnoreCase("joinquit")) {
-          // "/le nick joinquit [return <command>]": the join/quit menu, optionally opened by another plugin
+          // "/lea nick joinquit [return <command>]": the join/quit menu, optionally opened by another plugin
           // (LoveSubnames' marks menu); Back then runs <command> (checked to exist).
           plugin.requireAccess("joinquit", p);
           String back =
@@ -298,7 +303,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
               !back.isBlank() && Bukkit.getCommandMap().getCommand(back.split(" ", 2)[0]) != null;
           menus.direct(p, () -> menus.joinQuitMenu(p, usable ? back : ""));
         } else if (args.length >= 2 && args[0].equalsIgnoreCase("return")) {
-          // "/le nick return <command>": opened by another plugin; Back runs <command> (checked to exist).
+          // "/lea nick return <command>": opened by another plugin; Back runs <command> (checked to exist).
           String back = String.join(" ", slice(args, 1)).strip();
           boolean usable = Bukkit.getCommandMap().getCommand(back.split(" ", 2)[0]) != null;
           menus.direct(p, () -> menus.nickname(p, usable ? back : ""));
@@ -1030,7 +1035,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
     lang.send(p, "npc.import-manual", Map.of("reload", changed.isEmpty() ? "-" : String.join(", ", changed)));
   }
 
-  /** {@code /le reload}: failures are logged in full and named in the chat instead of "could not save". */
+  /** {@code /lea reload}: failures are logged in full and named in the chat instead of "could not save". */
   private void reload(CommandSender sender) {
     plugin
         .reloadSettings()

@@ -51,6 +51,31 @@ class ConditionEngineTest {
   }
 
   @Test
+  void placeholderConditionComparesTheExpandedText() {
+    var rule = new Condition("placeholder", Map.of("value", "%loveessential_waystone_opened_3%", "equals", "false"), List.of());
+    engine.expander((p, text) -> "false");
+    assertEquals(Verdict.ALLOW, engine.test(player, rule));
+    engine.expander((p, text) -> "true");
+    assertEquals(Verdict.DENY, engine.test(player, rule));
+  }
+
+  @Test
+  void placeholderConditionIsUnavailableWhenThereIsNoAnswer() {
+    var rule = new Condition("placeholder", Map.of("value", "%loveessential_waystone_opened_3%", "equals", "false"), List.of());
+    // No PlaceholderAPI: the default expander has nothing to ask.
+    assertEquals(Verdict.UNAVAILABLE, engine.test(player, rule));
+    // The empty "unknown" value of the waystone placeholder and an unexpanded text are not answers either, so a rule built on
+    // them never hides an NPC on a guess.
+    engine.expander((p, text) -> "");
+    assertEquals(Verdict.UNAVAILABLE, engine.test(player, rule));
+    engine.expander((p, text) -> text);
+    assertEquals(Verdict.UNAVAILABLE, engine.test(player, rule));
+    assertEquals(
+        Verdict.UNAVAILABLE,
+        engine.test(player, new Condition("placeholder", Map.of("value", "%x%"), List.of())));
+  }
+
+  @Test
   void unknownConditionRemainsUnavailableUnderNegation() {
     var unknown = new Condition("lovequests:active", Map.of(), List.of());
     assertEquals(

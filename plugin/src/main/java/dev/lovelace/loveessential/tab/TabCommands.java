@@ -14,7 +14,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
-/** {@code /le tab ...}: administration of tab.yml, diagnostics, and personal toggles. */
+/** {@code /lea tab ...}: administration of tab.yml, diagnostics, and personal toggles. */
 public final class TabCommands {
   private final LoveEssentialPlugin plugin;
   private final Lang lang;
@@ -39,7 +39,7 @@ public final class TabCommands {
       throw new IllegalArgumentException("errors.permission");
   }
 
-  /** {@code args} are the words after {@code /le tab}. */
+  /** {@code args} are the words after {@code /lea tab}. */
   public void run(CommandSender sender, String[] args) {
     if (args.length == 0) {
       if (sender instanceof Player p) settings.open(p);

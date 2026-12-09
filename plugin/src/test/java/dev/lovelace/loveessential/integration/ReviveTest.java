@@ -558,11 +558,11 @@ class ReviveTest implements Listener {
   void downedPlayerCannotSetHomeOrBedSpawnEvenWithOpAndAllowedCommands() throws Exception {
     fall();
     victim.setOp(true);
-    plugin.getConfig().set("revive.allowed-commands", List.of("sethome", "le"));
+    plugin.getConfig().set("revive.allowed-commands", List.of("sethome", "lea"));
     var field = LoveEssentialPlugin.class.getDeclaredField("store");
     field.setAccessible(true);
     var store = (dev.lovelace.loveessential.storage.SqliteStore) field.get(plugin);
-    server.dispatchCommand(victim, "le sethome"); // bypasses command-preprocess event as API would
+    server.dispatchCommand(victim, "lea sethome"); // bypasses command-preprocess event as API would
     assertTrue(
         await(
                 store.get(

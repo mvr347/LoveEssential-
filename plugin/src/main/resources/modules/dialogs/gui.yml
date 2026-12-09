@@ -37,7 +37,7 @@ messages:
     limit: <red>Достигнут лимит окон, полей или ответов.
     add-input: <green>Добавить или заменить поле
     remove-input: <red>Удалить поле по ID
-    usage: <yellow>/le dialog [list|create|edit|open|delete] [ID]
+    usage: <yellow>/lea dialog [list|create|edit|open|delete] [ID]
     motd-title: <gold>Редактор MOTD сервера
     motd-help: <gray>Две строки описания в списке серверов. Поддерживается MiniMessage. Предпросмотр не публикует изменения;
       «Сохранить» применяет их.

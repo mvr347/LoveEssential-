@@ -176,7 +176,7 @@ class ExtensionsIntegrationTest {
   @Test
   void motdIsEditedAndPersistedThroughNativeDialog() throws Exception {
     var p = admin();
-    assertTrue(server.dispatchCommand(p, "le motd"));
+    assertTrue(server.dispatchCommand(p, "lea motd"));
     respond(
         p, "save", Map.of("first", "<gold>Новое королевство", "second", "<green>Добро пожаловать"));
     waitFor(() -> plain(ext.windows.motd()).contains("Новое королевство"));
@@ -194,7 +194,7 @@ class ExtensionsIntegrationTest {
   @Test
   void customDialogCreationEditingAndActionAreNativeAndRevisionChecked() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le dialog create greeting");
+    server.dispatchCommand(p, "lea dialog create greeting");
     waitFor(
         () -> ext.windows.definition("greeting").isPresent() && forms.containsKey(p.getUniqueId()));
     respond(
@@ -574,22 +574,22 @@ class ExtensionsIntegrationTest {
     // Config writes restart enabled modules; cancelling the old scoreboard task is insufficient.
     await(plugin.module("scoreboard", false));
     var p = admin();
-    server.dispatchCommand(p, "le tab group staff tabprefix <red>[Страж]");
+    server.dispatchCommand(p, "lea tab group staff tabprefix <red>[Страж]");
     waitFor(() -> plugin.getConfig().contains("tab.groups.staff.tabprefix"));
     waitFor(() -> !settingsBusy());
     var file = plugin.getDataFolder().toPath().resolve("modules/tab/tab.yml");
     var saved = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file.toFile());
     assertEquals("<red>[Страж]", saved.getString("groups.staff.tabprefix"));
-    server.dispatchCommand(p, "le tab player Builder tagprefix <gold>[Строитель]");
+    server.dispatchCommand(p, "lea tab player Builder tagprefix <gold>[Строитель]");
     waitFor(() -> plugin.getConfig().contains("tab.users.Builder.tagprefix"));
     waitFor(() -> !settingsBusy());
     // Unknown properties and invalid flag values are rejected before anything is written.
-    server.dispatchCommand(p, "le tab group staff visibility sometimes");
-    server.dispatchCommand(p, "le tab group staff nonsense value");
+    server.dispatchCommand(p, "lea tab group staff visibility sometimes");
+    server.dispatchCommand(p, "lea tab group staff nonsense value");
     assertFalse(settingsBusy());
     assertFalse(plugin.getConfig().contains("tab.groups.staff.visibility"));
     assertFalse(plugin.getConfig().contains("tab.groups.staff.nonsense"));
-    server.dispatchCommand(p, "le tab group staff tabprefix");
+    server.dispatchCommand(p, "lea tab group staff tabprefix");
     waitFor(() -> !plugin.getConfig().contains("tab.groups.staff.tabprefix"));
     waitFor(() -> !settingsBusy());
     assertEquals("<gold>[Строитель]", plugin.getConfig().getString("tab.users.Builder.tagprefix"));
@@ -868,13 +868,13 @@ class ExtensionsIntegrationTest {
   @Test
   void newCommandsHaveRootRoutingAndGuideIsNotRegistered() {
     var p = admin();
-    var names = plugin.getCommand("loveessential").tabComplete(p, "le", new String[] {""});
+    var names = plugin.getCommand("loveessential").tabComplete(p, "lea", new String[] {""});
     assertTrue(names.containsAll(List.of("worlds", "scenario", "dialog", "motd", "scoreboard")));
     assertNull(plugin.getCommand("guide"));
     assertTrue(
         plugin
             .getCommand("loveessential")
-            .tabComplete(p, "le", new String[] {"worlds", ""})
+            .tabComplete(p, "lea", new String[] {"worlds", ""})
             .containsAll(List.of("create", "import", "tp", "unload")));
   }
 

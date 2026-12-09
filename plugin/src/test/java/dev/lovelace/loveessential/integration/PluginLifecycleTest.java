@@ -105,7 +105,7 @@ class PluginLifecycleTest {
   @Test
   void moduleAccessStatesAreSelectedInGuiAndPersistOnlyInModuleFile() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le module home");
+    server.dispatchCommand(p, "lea module home");
     click(p, itemNamed(p, "Ограничения использования"));
     click(p, itemNamed(p, "Запрещённые состояния"));
     click(p, p.getOpenInventory().getTopInventory().getSize() - 3);
@@ -252,7 +252,7 @@ class PluginLifecycleTest {
     assertTrue(
         suggestions(p, "loveessential", "npc", "set", "interaction-mode", "")
             .contains("RIGHT_CLICK"));
-    server.dispatchCommand(p, "le sethome");
+    server.dispatchCommand(p, "lea sethome");
     var store = internal("store", dev.lovelace.loveessential.storage.SqliteStore.class);
     await(store.profile(p.getUniqueId(), "test.barrier", "true"));
     assertTrue(
@@ -266,7 +266,7 @@ class PluginLifecycleTest {
     // A database barrier alone does not publish the saved home to the main-thread cache.
     var gameplay = internal("gameplay", dev.lovelace.loveessential.module.Gameplay.class);
     waitFor(() -> gameplay.names(p, "home").contains("default"));
-    server.dispatchCommand(p, "le удалитьдом");
+    server.dispatchCommand(p, "lea удалитьдом");
     waitFor(() -> gameplay.names(p, "home").isEmpty());
     await(store.profile(p.getUniqueId(), "test.barrier", "true"));
     assertTrue(
@@ -281,7 +281,7 @@ class PluginLifecycleTest {
   @Test
   void npcCanBeCreatedAndDeletedFromRootMenus() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le npc");
+    server.dispatchCommand(p, "lea npc");
     assertLayout(p);
     click(p, itemNamed(p, "Создать NPC"));
     waitFor(
@@ -296,12 +296,12 @@ class PluginLifecycleTest {
     click(p, itemNamed(p, "Тип сущности"), org.bukkit.event.inventory.ClickType.SHIFT_LEFT); // full entity picker
     assertLayout(p);
     click(p, itemNamed(p, "Житель")); // VILLAGER
-    server.dispatchCommand(p, "le npc publish");
+    server.dispatchCommand(p, "lea npc publish");
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     waitFor(() -> api.npc("menu_guard").isPresent());
     assertEquals("VILLAGER", api.npc("menu_guard").orElseThrow().entityType());
     assertTrue(suggestions(p, "loveessential", "npc", "delete", "").contains("1"));
-    server.dispatchCommand(p, "le npc");
+    server.dispatchCommand(p, "lea npc");
     // right click opens the NPC's actions; deletion is one of them and still asks for a confirmation
     click(p, itemWithLore(p, "ID: №1"), org.bukkit.event.inventory.ClickType.RIGHT);
     click(p, itemNamed(p, "Удалить NPC"));
@@ -430,20 +430,20 @@ class PluginLifecycleTest {
   @Test
   void tabAndModuleSettingsOpenMenusAndPermissionIsCheckedAgainOnClick() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le tab");
+    server.dispatchCommand(p, "lea tab");
     assertLayout(p);
     p.setOp(false);
     click(p, 4); // module toggle
     assertFalse(plugin.module("tab"));
     assertFalse(suggestions(p, "loveessential", "npc", "").contains("delete"));
-    server.dispatchCommand(p, "le module home");
+    server.dispatchCommand(p, "lea module home");
     assertFalse(p.isOp());
   }
 
   @Test
   void tabBooleanCanBeEditedFromGuiAndSurvivesReload() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le module tab");
+    server.dispatchCommand(p, "lea module tab");
     var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
     // The module menu pages 21 settings at a time; the next button is slot 44.
     int slot = -1;
@@ -528,11 +528,11 @@ class PluginLifecycleTest {
     var alice = server.addPlayer("Alice");
     var bob = server.addPlayer("Bob");
     messageReady(alice, bob);
-    server.dispatchCommand(alice, "le tell Bob <red>привет</red>");
+    server.dispatchCommand(alice, "lea tell Bob <red>привет</red>");
     assertTrue(
         drain(bob).contains("<red>привет</red>"),
         "message text must not become MiniMessage markup");
-    server.dispatchCommand(bob, "le r ответ");
+    server.dispatchCommand(bob, "lea r ответ");
     assertTrue(drain(alice).contains("ответ"));
     assertTrue(suggestions(alice, "loveessential", "msg", "B").contains("Bob"));
     assertFalse(suggestions(alice, "loveessential", "").contains("invsee"));
@@ -544,7 +544,7 @@ class PluginLifecycleTest {
     var bob = server.addPlayer("Bob");
     messageReady(alice, bob);
     var messages = internal("messages", dev.lovelace.loveessential.module.PrivateMessages.class);
-    server.dispatchCommand(bob, "le ignore Alice");
+    server.dispatchCommand(bob, "lea ignore Alice");
     waitFor(() -> messages.preferences(bob).ignored().containsKey(alice.getUniqueId().toString()));
     var store = internal("store", dev.lovelace.loveessential.storage.SqliteStore.class);
     var prefs =
@@ -557,14 +557,14 @@ class PluginLifecycleTest {
             .value();
     assertEquals("Alice", prefs.ignored().get(alice.getUniqueId().toString()));
     drain(bob);
-    server.dispatchCommand(alice, "le msg Bob blocked-message");
+    server.dispatchCommand(alice, "lea msg Bob blocked-message");
     assertFalse(drain(bob).contains("blocked-message"));
-    server.dispatchCommand(bob, "le ignore Alice");
+    server.dispatchCommand(bob, "lea ignore Alice");
     waitFor(() -> messages.preferences(bob).ignored().isEmpty());
-    server.dispatchCommand(bob, "le msgtoggle");
+    server.dispatchCommand(bob, "lea msgtoggle");
     waitFor(() -> !messages.preferences(bob).enabled());
     drain(bob);
-    server.dispatchCommand(alice, "le msg Bob muted-message");
+    server.dispatchCommand(alice, "lea msg Bob muted-message");
     assertFalse(drain(bob).contains("muted-message"));
     assertFalse(
         await(
@@ -595,17 +595,17 @@ class PluginLifecycleTest {
             org.bukkit.event.EventPriority.NORMAL,
             (l, e) -> ((PrivateMessageEvent) e).setCancelled(true),
             plugin);
-    server.dispatchCommand(alice, "le msg Bob rejected");
+    server.dispatchCommand(alice, "lea msg Bob rejected");
     assertFalse(drain(bob).contains("rejected"));
-    server.dispatchCommand(bob, "le reply test");
+    server.dispatchCommand(bob, "lea reply test");
     assertTrue(drain(bob).contains("Нет доступного собеседника"));
     org.bukkit.event.HandlerList.unregisterAll(listener);
     alice.hidePlayer(plugin, bob);
     assertFalse(suggestions(alice, "loveessential", "msg", "").contains("Bob"));
-    server.dispatchCommand(alice, "le msg Bob invisible");
+    server.dispatchCommand(alice, "lea msg Bob invisible");
     assertFalse(drain(bob).contains("invisible"));
     await(plugin.module("messages", false));
-    server.dispatchCommand(alice, "le msg Bob disabled");
+    server.dispatchCommand(alice, "lea msg Bob disabled");
     assertFalse(drain(bob).contains("disabled"));
   }
 
@@ -614,7 +614,7 @@ class PluginLifecycleTest {
     var p = server.addPlayer("Alice");
     messageReady(p);
     var messages = internal("messages", dev.lovelace.loveessential.module.PrivateMessages.class);
-    server.dispatchCommand(p, "le ignore");
+    server.dispatchCommand(p, "lea ignore");
     assertLayout(p);
     click(p, 4);
     waitFor(() -> !messages.preferences(p).enabled());
@@ -629,7 +629,7 @@ class PluginLifecycleTest {
     target
         .getInventory()
         .setItem(9, new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND, 12));
-    server.dispatchCommand(admin, "le invsee Target");
+    server.dispatchCommand(admin, "lea invsee Target");
     assertEquals(54, admin.getOpenInventory().getTopInventory().getSize());
     click(admin, 0);
     assertEquals(12, target.getInventory().getItem(9).getAmount());
@@ -654,7 +654,7 @@ class PluginLifecycleTest {
     target
         .getInventory()
         .setItem(9, new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND, 12));
-    server.dispatchCommand(admin, "le invsee Target edit");
+    server.dispatchCommand(admin, "lea invsee Target edit");
     target
         .getInventory()
         .setItem(9, new org.bukkit.inventory.ItemStack(org.bukkit.Material.GOLD_INGOT, 3));
@@ -700,11 +700,11 @@ class PluginLifecycleTest {
     var target = server.addPlayer("Target");
     waitFor(() -> p.canSee(target));
     var permissions = p.addAttachment(plugin, "loveessential.invsee", true);
-    server.dispatchCommand(p, "le invsee Target edit");
+    server.dispatchCommand(p, "lea invsee Target edit");
     assertTrue(
         p.getOpenInventory().getTopInventory() == null
             || p.getOpenInventory().getTopInventory().getSize() != 54);
-    server.dispatchCommand(p, "le invsee Target");
+    server.dispatchCommand(p, "lea invsee Target");
     assertEquals(54, p.getOpenInventory().getTopInventory().getSize());
     click(p, p.getOpenInventory().getTopInventory().getSize() - 3); // no edit permission
     target
@@ -719,7 +719,7 @@ class PluginLifecycleTest {
         p.getOpenInventory().getTopInventory() == null
             || p.getOpenInventory().getTopInventory().getSize() != 54);
     var op = admin();
-    server.dispatchCommand(op, "le invsee Target");
+    server.dispatchCommand(op, "lea invsee Target");
     await(plugin.module("inventory", false));
     server.getScheduler().performOneTick();
     assertTrue(
@@ -745,7 +745,7 @@ class PluginLifecycleTest {
     target.setPlayerProfile(skin);
     target.setLevel(42);
     target.setStatistic(org.bukkit.Statistic.DEATHS, 7);
-    server.dispatchCommand(viewer, "le userinfo Target");
+    server.dispatchCommand(viewer, "lea userinfo Target");
     assertEquals(27, viewer.getOpenInventory().getTopInventory().getSize());
     var skull =
         (org.bukkit.inventory.meta.SkullMeta)
@@ -785,10 +785,10 @@ class PluginLifecycleTest {
     assertFalse(lore.contains("Координаты:"));
     assertTrue(lore.contains("Раздел: Мир"), lore);
     assertFalse(lore.contains("Нанесено урона"));
-    server.dispatchCommand(viewer, "le profile activity");
+    server.dispatchCommand(viewer, "lea profile activity");
     assertFalse(lore.contains("<health>"));
     viewer.setOp(true);
-    server.dispatchCommand(viewer, "le profile Target");
+    server.dispatchCommand(viewer, "lea profile Target");
     target.disconnect();
     var store = internal("store", dev.lovelace.loveessential.storage.SqliteStore.class);
     waitFor(
@@ -813,7 +813,7 @@ class PluginLifecycleTest {
   void ownPlaceholdersRenderInCardsAndPapiNumericValuesWorkOffThread() throws Exception {
     var target = server.addPlayer("Target");
     target.setLevel(23);
-    server.dispatchCommand(target, "le profile");
+    server.dispatchCommand(target, "lea profile");
     var placeholders = internal("placeholders", dev.lovelace.loveessential.tab.Placeholders.class);
     var lang = internal("lang", dev.lovelace.loveessential.lang.Lang.class);
     lang.putAll(java.util.Map.of("players.test", "<level>|<papi:loveessential_level>|<uuid>"));
@@ -846,8 +846,8 @@ class PluginLifecycleTest {
     target
         .getInventory()
         .setItem(9, new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND, 12));
-    server.dispatchCommand(first, "le invsee Target edit");
-    server.dispatchCommand(second, "le invsee Target edit");
+    server.dispatchCommand(first, "lea invsee Target edit");
+    server.dispatchCommand(second, "lea invsee Target edit");
     // No tick between these clicks: the second GUI still contains its old copy.
     for (var p : java.util.List.of(first, second)) {
       var event =
@@ -950,10 +950,10 @@ class PluginLifecycleTest {
   void nicknameColorGradientAndBothResetsPersistWithoutChangingIdentity() throws Exception {
     var p = server.addPlayer("Alice");
     var nick = nickReady(p);
-    server.dispatchCommand(p, "le ник Аура");
+    server.dispatchCommand(p, "lea ник Аура");
     waitFor(() -> nick.settings(p).name().equals("Аура"));
     assertEquals("Alice", p.getName());
-    server.dispatchCommand(p, "le nick gradient #123456 #abcdef");
+    server.dispatchCommand(p, "lea nick gradient #123456 #abcdef");
     waitFor(() -> nick.settings(p).colors().size() == 2);
     assertEquals("gradient", nick.values(p.getUniqueId()).get("nickname_style"));
     assertTrue(nick.values(p.getUniqueId()).get("nickname").contains("§x§1§2§3§4§5§6"));
@@ -973,12 +973,12 @@ class PluginLifecycleTest {
     nickReady(p);
     assertEquals("Аура", nick.settings(p).name());
     assertEquals(2, nick.settings(p).colors().size());
-    server.dispatchCommand(p, "le nick gradient reset");
+    server.dispatchCommand(p, "lea nick gradient reset");
     waitFor(() -> nick.settings(p).colors().isEmpty());
     assertEquals("Аура", nick.settings(p).name());
-    server.dispatchCommand(p, "le nick color gold");
+    server.dispatchCommand(p, "lea nick color gold");
     waitFor(() -> nick.settings(p).colors().equals(java.util.List.of("#ffaa00")));
-    server.dispatchCommand(p, "le nick reset");
+    server.dispatchCommand(p, "lea nick reset");
     waitFor(() -> nick.settings(p).name().isEmpty() && nick.settings(p).colors().isEmpty());
     assertEquals("Alice", nick.values(p.getUniqueId()).get("nickname_plain"));
     assertEquals(net.kyori.adventure.text.Component.text("Alice"), p.displayName());
@@ -993,20 +993,20 @@ class PluginLifecycleTest {
     waitFor(() -> p.canSee(other));
     for (String bad :
         java.util.List.of("set <red>Alice", "set Bob", "set AA", "color #123", "gradient red")) {
-      server.dispatchCommand(p, "le nick " + bad);
+      server.dispatchCommand(p, "lea nick " + bad);
       assertTrue(nick.settings(p).name().isEmpty());
       assertTrue(nick.settings(p).colors().isEmpty());
     }
-    server.dispatchCommand(p, "le nick player Bob set Impostor");
+    server.dispatchCommand(p, "lea nick player Bob set Impostor");
     assertTrue(nick.settings(other).name().isEmpty());
     var permission = p.addAttachment(plugin, "loveessential.nick.gradient", false);
-    server.dispatchCommand(p, "le nick gradient red blue");
+    server.dispatchCommand(p, "lea nick gradient red blue");
     waitFor(() -> nick.settings(p).colors().size() == 2);
     assertTrue(suggestions(p, "loveessential", "nick", "").contains("gradient"));
     p.removeAttachment(permission);
     var admin = admin();
     nickReady(admin);
-    server.dispatchCommand(admin, "le nick player Bob set Knight");
+    server.dispatchCommand(admin, "lea nick player Bob set Knight");
     waitFor(() -> nick.settings(other).name().equals("Knight"));
     assertTrue(suggestions(admin, "loveessential", "nick", "player", "").contains("Bob"));
     assertTrue(
@@ -1018,15 +1018,15 @@ class PluginLifecycleTest {
   void nicknameGuiColorPresetAndConfirmedResetWork() throws Exception {
     var p = server.addPlayer("Alice");
     var nick = nickReady(p);
-    server.dispatchCommand(p, "le nick");
+    server.dispatchCommand(p, "lea nick");
     assertLayout(p);
     // The menu is the customization design: 54 slots, sixteen colours, suffix catalogue, colour reset.
     assertEquals(54, p.getOpenInventory().getTopInventory().getSize());
     // Three header controls: colour label, the tags display menu and the suffix catalogue.
     assertTrue(itemNamed(p, "Отображение") >= 2 && itemNamed(p, "Отображение") <= 7);
-    server.dispatchCommand(p, "le nick set Princess");
+    server.dispatchCommand(p, "lea nick set Princess");
     waitFor(() -> nick.settings(p).name().equals("Princess"));
-    server.dispatchCommand(p, "le nick");
+    server.dispatchCommand(p, "lea nick");
     assertLayout(p);
     click(p, 19); // black, the first head of the palette
     waitFor(() -> nick.settings(p).colors().size() == 1);
@@ -1035,7 +1035,7 @@ class PluginLifecycleTest {
     waitFor(() -> nick.settings(p).colors().isEmpty());
     assertEquals("Princess", nick.settings(p).name());
     // The name and the gradients stay command-only: the menu has no button for them.
-    server.dispatchCommand(p, "le nick reset");
+    server.dispatchCommand(p, "lea nick reset");
     waitFor(() -> nick.settings(p).name().isEmpty());
   }
 
@@ -1082,10 +1082,10 @@ class PluginLifecycleTest {
     var nick = nickReady(alice);
     nickReady(bob);
     await(nick.change(alice, alice, "set", "Aurora"));
-    server.dispatchCommand(alice, "le msg Bob hello");
+    server.dispatchCommand(alice, "lea msg Bob hello");
     String incoming = drain(bob);
     assertTrue(incoming.contains("Aurora"));
-    server.dispatchCommand(bob, "le reply answer");
+    server.dispatchCommand(bob, "lea reply answer");
     assertTrue(drain(alice).contains("answer"));
     assertTrue(suggestions(bob, "loveessential", "msg", "").contains("Alice"));
     assertFalse(suggestions(bob, "loveessential", "msg", "").contains("Aurora"));
@@ -1170,7 +1170,7 @@ class PluginLifecycleTest {
   @Test
   void mainMenuContainsOnlyModuleSettingsAndToggleControls() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le");
+    server.dispatchCommand(p, "lea");
     assertLayout(p);
     var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
     var lang = internal("lang", dev.lovelace.loveessential.lang.Lang.class);
@@ -1199,7 +1199,7 @@ class PluginLifecycleTest {
         org.bukkit.Material.GRAY_STAINED_GLASS_PANE,
         p.getOpenInventory().getTopInventory().getItem(51).getType());
     var regular = server.addPlayer("Visitor");
-    server.dispatchCommand(regular, "le");
+    server.dispatchCommand(regular, "lea");
     assertTrue(
         regular.getOpenInventory().getTopInventory() == null
             || regular.getOpenInventory().getTopInventory().getSize() != 54);
@@ -1236,10 +1236,16 @@ class PluginLifecycleTest {
     assertTrue(itemNamed(p, "Действия по клику") >= 0);
     p.teleport(p.getLocation().add(12, 0, 8));
     server.dispatchCommand(p, "npc page 6");
-    click(p, itemNamed(p, "Переместить к себе"));
+    // The last section no longer repeats "move here" and "rename": both live on the first section only.
+    org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class, () -> itemNamed(p, "Переместить к себе"));
+    org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class, () -> itemNamed(p, "Имя"));
+    server.dispatchCommand(p, "npc page 0");
+    click(p, itemNamed(p, "Появление"));
+    server.dispatchCommand(p, "npc page 3");
     click(p, itemNamed(p, "Выключить NPC в черновике"));
     assertTrue(itemNamed(p, "Включить NPC в черновике") >= 0);
     click(p, itemNamed(p, "Включить NPC в черновике"));
+    server.dispatchCommand(p, "npc page 0");
     click(p, itemNamed(p, "Имя"));
     ChatInput.submit(server, p, "<gold>Быстрый редактор");
     assertTrue(itemNamed(p, "Сохранить черновик") >= 0);
@@ -1256,7 +1262,7 @@ class PluginLifecycleTest {
   @Test
   void wizardIsUniversalAndPromptsExplainFieldWithClickableSafeCancellation() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le npc create universal");
+    server.dispatchCommand(p, "lea npc create universal");
     waitFor(
         () ->
             p.getOpenInventory().getTopInventory() != null
@@ -1277,7 +1283,7 @@ class PluginLifecycleTest {
     server.dispatchCommand(p, first); // old button must not remove the new prompt
     ChatInput.submit(server, p, "<gold>Универсальный");
     assertLayout(p);
-    server.dispatchCommand(p, "le npc publish");
+    server.dispatchCommand(p, "lea npc publish");
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     waitFor(() -> api.npc("universal").isPresent());
     assertEquals(
@@ -1290,12 +1296,12 @@ class PluginLifecycleTest {
   @org.junit.jupiter.params.provider.ValueSource(strings = {"spawn", "/spawn"})
   void commandCanBeAddedThroughNpcActionButtons(String input) throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le npc create command_test");
+    server.dispatchCommand(p, "lea npc create command_test");
     waitFor(
         () ->
             p.getOpenInventory().getTopInventory() != null
                 && p.getOpenInventory().getTopInventory().getSize() >= 27);
-    server.dispatchCommand(p, "le npc page 6");
+    server.dispatchCommand(p, "lea npc page 6");
     click(p, itemNamed(p, "Действия по клику"));
     click(p, itemNamed(p, "Разрешённая команда игрока"));
     ChatInput.submit(server, p, "op {player}");
@@ -1305,7 +1311,7 @@ class PluginLifecycleTest {
       server.getPluginManager().callEvent(event);
       assertTrue(event.isCancelled(), "the command must be recorded, not executed during editing");
     } else ChatInput.submit(server, p, input);
-    server.dispatchCommand(p, "le npc publish");
+    server.dispatchCommand(p, "lea npc publish");
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     waitFor(() -> api.npc("command_test").isPresent());
     assertEquals(
@@ -1316,12 +1322,12 @@ class PluginLifecycleTest {
   @Test
   void commandInputKeepsTokenCheckedCancelButtonUsable() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le npc create cancelled_command");
+    server.dispatchCommand(p, "lea npc create cancelled_command");
     waitFor(
         () ->
             p.getOpenInventory().getTopInventory() != null
                 && p.getOpenInventory().getTopInventory().getSize() >= 27);
-    server.dispatchCommand(p, "le npc page 6");
+    server.dispatchCommand(p, "lea npc page 6");
     click(p, itemNamed(p, "Действия по клику"));
     click(p, itemNamed(p, "Разрешённая команда игрока"));
     String cancel = cancelButton(p);
@@ -1331,7 +1337,7 @@ class PluginLifecycleTest {
     server.dispatchCommand(p, cancel);
     assertNotNull(p.getOpenInventory().getTopInventory(), drain(p));
     assertLayout(p);
-    server.dispatchCommand(p, "le npc publish");
+    server.dispatchCommand(p, "lea npc publish");
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     waitFor(() -> api.npc("cancelled_command").isPresent());
     assertEquals(java.util.List.of(), api.npc("cancelled_command").orElseThrow().actions());
@@ -1368,12 +1374,12 @@ class PluginLifecycleTest {
   @Test
   void invalidWizardInputKeepsPromptAndShowsParameterDetails() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le npc create observer");
+    server.dispatchCommand(p, "lea npc create observer");
     waitFor(
         () ->
             p.getOpenInventory().getTopInventory() != null
                 && p.getOpenInventory().getTopInventory().getSize() >= 27);
-    server.dispatchCommand(p, "le npc page 4");
+    server.dispatchCommand(p, "lea npc page 4");
     click(p, itemNamed(p, "Радиус взгляда"));
     String messages = drain(p);
     assertTrue(messages.contains("Радиус взгляда"));
@@ -1386,7 +1392,7 @@ class PluginLifecycleTest {
     click(p, itemNamed(p, "Радиус взгляда"));
     ChatInput.submit(server, p, "12");
     assertLayout(p);
-    server.dispatchCommand(p, "le npc publish");
+    server.dispatchCommand(p, "lea npc publish");
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     waitFor(() -> api.npc("observer").isPresent());
     assertEquals("12", api.npc("observer").orElseThrow().option("look-range", ""));
@@ -1395,7 +1401,7 @@ class PluginLifecycleTest {
   @Test
   void numericSettingsHaveButtonsAndContextualCancellableManualInput() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le module afk");
+    server.dispatchCommand(p, "lea module afk");
     click(p, itemNamed(p, "Время до AFK, секунды"));
     assertLayout(p);
     int before = plugin.getConfig().getInt("afk.timeout-seconds");
@@ -1417,21 +1423,21 @@ class PluginLifecycleTest {
   @Test
   void routeAndActionEditorsManageIndividualEntriesWithConfirmation() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le npc create route_editor");
+    server.dispatchCommand(p, "lea npc create route_editor");
     waitFor(
         () ->
             p.getOpenInventory().getTopInventory() != null
                 && p.getOpenInventory().getTopInventory().getSize() >= 27);
-    server.dispatchCommand(p, "le npc path add");
-    server.dispatchCommand(p, "le npc path add");
-    server.dispatchCommand(p, "le npc page 5");
+    server.dispatchCommand(p, "lea npc path add");
+    server.dispatchCommand(p, "lea npc path add");
+    server.dispatchCommand(p, "lea npc page 5");
     click(p, itemNamed(p, "Редактировать точку"));
     assertLayout(p);
     click(p, itemNamed(p, "Точка 1"));
     assertLayout(p);
     click(p, itemNamed(p, "Ожидание в точке"));
     ChatInput.submit(server, p, "40");
-    server.dispatchCommand(p, "le npc page 5");
+    server.dispatchCommand(p, "lea npc page 5");
     click(p, itemNamed(p, "Редактировать точку"));
     click(p, itemNamed(p, "Точка 2"));
     click(p, itemNamed(p, "Удалить эту точку"));
@@ -1441,9 +1447,9 @@ class PluginLifecycleTest {
     click(p, itemNamed(p, "Подтвердить"));
     server.dispatchCommand(
         p,
-        "le npc set actions"
+        "lea npc set actions"
             + " [{\"type\":\"sound\",\"args\":{\"sound\":\"ENTITY_EXPERIENCE_ORB_PICKUP\"}},{\"type\":\"message\",\"args\":{\"key\":\"common.done\"}}]");
-    server.dispatchCommand(p, "le npc page 6");
+    server.dispatchCommand(p, "lea npc page 6");
     click(p, itemNamed(p, "Действия по клику"));
     assertLayout(p);
     click(p, 4);
@@ -1458,7 +1464,7 @@ class PluginLifecycleTest {
     server.getPluginManager().callEvent(deleteEvent);
     server.getScheduler().performOneTick();
     click(p, itemNamed(p, "Подтвердить"));
-    server.dispatchCommand(p, "le npc publish");
+    server.dispatchCommand(p, "lea npc publish");
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     waitFor(() -> api.npc("route_editor").isPresent());
     var npc = api.npc("route_editor").orElseThrow();
@@ -1537,7 +1543,7 @@ class PluginLifecycleTest {
   @Test
   void moduleTogglePersistsAndTabHasOnlyNativeSettings() throws Exception {
     var p = admin();
-    server.dispatchCommand(p, "le");
+    server.dispatchCommand(p, "lea");
     int slot = itemNamed(p, "Дома");
     var toggle =
         new org.bukkit.event.inventory.InventoryClickEvent(
@@ -1550,7 +1556,7 @@ class PluginLifecycleTest {
     server.getScheduler().performOneTick();
     assertTrue(toggle.isCancelled());
     waitFor(() -> !plugin.module("home"));
-    server.dispatchCommand(p, "le tab");
+    server.dispatchCommand(p, "lea tab");
     assertLayout(p);
     assertNull(plugin.getConfig().get("tab.engine"));
     await(plugin.reloadSettings());

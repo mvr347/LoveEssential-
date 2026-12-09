@@ -224,6 +224,7 @@ menus:
           time: <gold>Игровое время
           weather: <gold>Погода
           balance: <gold>Достаточно монет LoveEconomy
+          placeholder: <gold>Плейсхолдер равен значению
         action-types:
           message: <gold>Сообщение
           actionbar: <gold>Строка над панелью
@@ -238,7 +239,8 @@ menus:
           charge: <gold>Списать монеты LoveEconomy
           give: <gold>Выдать монеты LoveEconomy
         parameters:
-          value: <yellow>Введите значение условия или разрешённую команду.
+          value: '<yellow>Введите значение условия или разрешённую команду. Для плейсхолдера — его текст, например %loveessential_waystone_opened_3%.'
+          equals: <yellow>Введите значение, которому должен быть равен плейсхолдер, например false.
           min: <yellow>Введите минимальную репутацию (0–100).
           material: <yellow>Введите материал, например EMERALD.
           amount: <yellow>Введите количество.
@@ -362,13 +364,13 @@ menus:
       module-menu:
         descriptions:
           worlds:
-          - <gray>Создание, импорт, загрузка и настройки отдельных миров. /le worlds.
+          - <gray>Создание, импорт, загрузка и настройки отдельных миров. /lea worlds.
           scenarios:
-          - <gray>Действия при первом входе и других событиях. /le scenario.
+          - <gray>Действия при первом входе и других событиях. /lea scenario.
           dialogs:
-          - '<gray>Нативные окна Paper: текст, поля ввода и кнопки. /le dialog.'
+          - '<gray>Нативные окна Paper: текст, поля ввода и кнопки. /lea dialog.'
           scoreboard:
-          - <gray>Личные строки, форматы и наборы табло; перенос LoveTweaks. /le scoreboard.
+          - <gray>Личные строки, форматы и наборы табло; перенос LoveTweaks. /lea scoreboard.
           revive:
           - '<gray>Смертельный удар роняет игрока: подъём, переноска, обыск. /revive.'
           rtp:
@@ -382,12 +384,12 @@ menus:
           achievements:
           - '<gray>Общие достижения: ачивки за дела на сервере, награды в оформлениях входа и пометках. /achievements.'
           crafting:
-          - '<gray>Рецепты Paper с формой и без неё. Редактор: /le recipes.'
+          - '<gray>Рецепты Paper с формой и без неё. Редактор: /lea recipes.'
           starter:
-          - '<gray>Набор первого входа после входа в LoveAuth. Редактор: /le starter edit.'
+          - '<gray>Набор первого входа после входа в LoveAuth. Редактор: /lea starter edit.'
           npc:
           - <gray>Настройки универсальных NPC, появления и маршрутов.
-          - '<gray>Создание и редактор: /le npc.'
+          - '<gray>Создание и редактор: /lea npc.'
           tab:
           - <gray>Список игроков, имена, группы, scoreboard и bossbar.
           home:
@@ -407,9 +409,9 @@ menus:
           nightskip:
           - <gray>Ускорение ночи, когда игроки спят.
           portal:
-          - '<gray>Области перехода и назначения. Объекты: /le portal.'
+          - '<gray>Области перехода и назначения. Объекты: /lea portal.'
           hologram:
-          - '<gray>Текстовые голограммы. Объекты: /le hologram.'
+          - '<gray>Текстовые голограммы. Объекты: /lea hologram.'
           traces:
           - <gray>Частицы следов за движущимися игроками.
           joinquit:
@@ -476,7 +478,7 @@ messages:
     permission: <red>Недостаточно прав.
     access: <red>Взаимодействие сейчас недоступно.
     player-only: <red>Команда доступна только в игре.
-    input: '<red>Неверный ввод. Справка: /le.'
+    input: '<red>Неверный ввод. Справка: /lea.'
     starting: <yellow>Данные загружаются. Повторите команду позже.
     storage: <red>Не удалось сохранить данные. Проверьте журнал сервера.
     conflict: <red>Объект уже изменён. Откройте актуальную ревизию.
@@ -518,8 +520,8 @@ messages:
     npc-failed: Не удалось создать NPC; повтор через 10 секунд.
     npc-sound-failed: Некорректный звук взаимодействия NPC.
   help:
-    tab: <gray>/le tab — редактор строк, групп, плейсхолдеров и оформления собственного TAB.
-    overview: <gold>LoveEssential <dark_gray>· <gray>/le help — доступные команды
+    tab: <gray>/lea tab — редактор строк, групп, плейсхолдеров и оформления собственного TAB.
+    overview: <gold>LoveEssential <dark_gray>· <gray>/lea help — доступные команды
     npc-commands:
     - <gold>NPC <dark_gray>· <gray>[номер] можно не указывать: берётся выбранный NPC или тот, на кого вы смотрите
     - <gold>Поиск
@@ -540,10 +542,10 @@ messages:
     - <gray>/npc dialog node|answer|start|answer-condition|answer-actions
     - <gray>/npc save; /npc publish; /npc preview
     - <gray>/npc import citizens [номер|all] — перенести NPC из plugins/Citizens/saves.yml
-    - <gray>/le npc — меню: список, создание и удаление
-    tab-settings: '<gray>Настройки собственного TAB: modules/tab/tab.yml; /le tab — меню настройки.'
+    - <gray>/lea npc — меню: список, создание и удаление
+    tab-settings: '<gray>Настройки собственного TAB: modules/tab/tab.yml; /lea tab — меню настройки.'
     player: <gold>LoveEssential <dark_gray>· <gray>/профиль · /спавн · /дом · /msg <имя> <текст>
-    admin: <gold>LoveEssential <dark_gray>· <gray>/le — модули · /le npc · /le portals · /le tab · /le scoreboard edit
+    admin: <gold>LoveEssential <dark_gray>· <gray>/lea — модули · /lea npc · /lea portals · /lea tab · /lea scoreboard edit
   modules:
     list: '<gray>Модули: <modules>'
     state: '<gray><module>: <state>'
@@ -569,7 +571,7 @@ messages:
     list-header: '<gold>NPC <dark_gray>· <gray>фильтр: <white><filter> <dark_gray>· <gray>найдено <white><count> <dark_gray>· <gray>страница <white><page><dark_gray>/<white><pages>'
     list-line: '<gold>№<id> <name> <dark_gray>· <gray><world> <x> <y> <z> <dark_gray>· <gray><state> <dark_gray>· <gray><distance> '
     info-details: '<dark_gray>▪ <gray>ID: <white>№<id><newline><dark_gray>▪ <gray>Тип: <white><type><newline><dark_gray>▪ <gray>Мир: <white><world><newline><dark_gray>▪ <gray>XYZ: <white><x> <y> <z><newline><dark_gray>▪ <gray>Маршрут: <white><points> <gray>точек <dark_gray>· <gray>диалог: <white><nodes> <gray>узлов <dark_gray>· <gray>ревизия <white><revision>'
-    # 2026-11-22: меню списка NPC (/le npc): карточки с кликами ЛКМ/ПКМ/Shift, фильтр и сортировка в шапке по gui_gen v2.1.
+    # 2026-11-22: меню списка NPC (/lea npc): карточки с кликами ЛКМ/ПКМ/Shift, фильтр и сортировка в шапке по gui_gen v2.1.
     card-id: '<gray>ID: <white>№<id>'
     card-server: '<gray>Серверный <dark_gray>— <white>создан плагином'
     card-type: '<gray>Тип: <white><type>'
@@ -1583,6 +1585,7 @@ messages:
     parameter-examples:
       value: loveessential.example
       amount: '10'
+      equals: 'false'
       min: '0'
       material: DIAMOND
       from: '0'
@@ -1723,7 +1726,7 @@ messages:
       delay-on-join-ms:
         _description: Задержка первого показа после входа, от 0 до 60000 мс.
       show-seconds:
-        _description: Сколько секунд длится /le scoreboard show. От 1 до 3600.
+        _description: Сколько секунд длится /lea scoreboard show. От 1 до 3600.
       overrides:
         _description: API для арен, заданий и событий. Личные настройки сохраняются.
         allow-forced:

@@ -111,7 +111,7 @@ class MenuTextTest {
     plugin.getConfig().set("tab.groups.vip.permission", "");
     var admin = server.addPlayer("Builder");
     admin.setOp(true);
-    server.dispatchCommand(admin, "le tab");
+    server.dispatchCommand(admin, "lea tab");
     server.getScheduler().performTicks(2);
     var main = admin.getOpenInventory().getTopInventory();
     int groups = -1;
@@ -130,7 +130,7 @@ class MenuTextTest {
   void moduleSettingsShowNoLeftoverOfAYamlMapInTheToggleLore() throws Exception {
     var admin = server.addPlayer("Builder");
     admin.setOp(true);
-    server.dispatchCommand(admin, "le module scoreboard");
+    server.dispatchCommand(admin, "lea module scoreboard");
     server.getScheduler().performTicks(2);
     var top = admin.getOpenInventory().getTopInventory();
     String text = all(top);
@@ -255,7 +255,7 @@ class MenuTextTest {
     assertTrue(GuiRules.name(returned.getItem(4)).contains("Интерфейс"));
     // A menu you came back to is not the start of the way: Back leads on to the profile.
     assertTrue(GuiRules.name(returned.getItem(returned.getSize()-2)).contains("Назад"));
-    server.dispatchCommand(player, "le scoreboard edit");
+    server.dispatchCommand(player, "lea scoreboard edit");
     server.getScheduler().performTicks(2);
     var direct = player.getOpenInventory().getTopInventory();
     assertFalse(GuiRules.name(direct.getItem(direct.getSize()-2)).contains("Назад"));

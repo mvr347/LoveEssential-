@@ -19,7 +19,7 @@ links:
     permission: ''
   customization:
     plugin: LoveEssential
-    command: le nick
+    command: lea nick
     permission: ''
   achievements:
     plugin: LoveEssential

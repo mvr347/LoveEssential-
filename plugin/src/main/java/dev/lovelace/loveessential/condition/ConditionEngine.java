@@ -12,7 +12,34 @@ import org.bukkit.entity.Player;
 public final class ConditionEngine {
   private final Map<String, ConditionProvider> providers = new ConcurrentHashMap<>();
 
+  /**
+   * Expands a placeholder text for a player. Replaceable so that tests need no PlaceholderAPI; the default expands through
+   * PlaceholderAPI and returns {@code null} when it is not enabled (the verdict is then UNAVAILABLE, never a guess).
+   */
+  public interface Expander {
+    String expand(Player p, String text);
+  }
+
+  private volatile Expander expander =
+      (p, text) ->
+          org.bukkit.Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")
+              ? me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(p, text)
+              : null;
+
+  public void expander(Expander value) {
+    expander = Objects.requireNonNull(value);
+  }
+
   public ConditionEngine(LoveBridge love) {
+    // 2026-12-08: a visibility rule on any placeholder, e.g. %loveessential_waystone_opened_3% equals false.
+    register(
+        "placeholder",
+        (p, a) -> {
+          String text = expander.expand(p, required(a, "value"));
+          // An unexpanded text (placeholder unknown, or the empty "unknown" value) is not an answer: no verdict is better than a wrong one.
+          if (text == null || text.isEmpty() || text.equals(required(a, "value"))) return Verdict.UNAVAILABLE;
+          return verdict(text.equals(required(a, "equals")));
+        });
     register(
         "balance",
         (p, a) ->

@@ -94,7 +94,7 @@ public final class TabSettings {
     return lang.render(key, vars);
   }
 
-  /** Root of {@code /le tab}: groups, users, sorting, nametag, and the generic settings editor. */
+  /** Root of {@code /lea tab}: groups, users, sorting, nametag, and the generic settings editor. */
   public void open(Player p) {
     require(p);
     var controls =

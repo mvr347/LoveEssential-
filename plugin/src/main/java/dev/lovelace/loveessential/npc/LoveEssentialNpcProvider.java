@@ -36,7 +36,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  *
  * <p>NPCs created through the contract are ordinary definitions with an owner of all zeros and an
  * {@code ext-} id; their name, skin, marks and hologram live in the definition's settings, so they
- * survive restarts and show up in {@code /le npc}. Changes are saved one after another per NPC, so
+ * survive restarts and show up in {@code /lea npc}. Changes are saved one after another per NPC, so
  * two quick calls never fight over the revision.
  */
 public final class LoveEssentialNpcProvider implements NpcProvider, Listener, AutoCloseable {

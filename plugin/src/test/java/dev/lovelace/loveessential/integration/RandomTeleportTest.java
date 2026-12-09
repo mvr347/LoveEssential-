@@ -48,7 +48,7 @@ class RandomTeleportTest {
     plugin.getConfig().set("npc.max-active", 0);
     for (var module : List.of("scoreboard", "tab", "starter")) await(plugin.module(module, false));
     // A small, predictable area: a stone floor around the origin, with air above it.
-    // The same values are written to the module file, so /le reload in a test keeps them.
+    // The same values are written to the module file, so /lea reload in a test keeps them.
     setConfig("warmup-seconds", 1);
     setConfig("queue.size", 3);
     setConfig("queue.interval-ticks", 1);

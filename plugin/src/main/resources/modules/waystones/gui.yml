@@ -67,7 +67,7 @@ messages:
     descriptions:
       waystones:
       - <gray>Столбы быстрого перемещения и выбор направлений.
-      - '<gray>Настройка: /le waystone edit'
+      - '<gray>Настройка: /lea waystone edit'
 buttons:
   models:
     title: <gold>Общий каталог моделей
@@ -117,6 +117,13 @@ buttons:
     title: <gold>Точка прибытия
     lore:
     - <gray>Установить здесь; сохраняется направление взгляда
+    - <dark_gray>────────────────
+    - <green>ЛКМ <gray>— выбрать
+  move:
+    title: <gold>Перенести сюда
+    lore:
+    - <gray>Столб встанет на ваше место; маршруты, номер и настройки сохранятся
+    - <gray>Точка прибытия сдвинется вместе с ним
     - <dark_gray>────────────────
     - <green>ЛКМ <gray>— выбрать
   rotate:

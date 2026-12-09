@@ -29,7 +29,7 @@ import org.bukkit.scheduler.BukkitTask;
  *
  * <p>Everything here runs on the server thread: commands and events already do, and asynchronous
  * results come back through {@link MainThread}. Like every module it is switched with
- * {@code /le module}; the queue is kept only while it is enabled.
+ * {@code /lea module}; the queue is kept only while it is enabled.
  */
 public final class RandomTeleport implements Listener, AutoCloseable {
   public static final String ID = "rtp";
@@ -541,7 +541,7 @@ public final class RandomTeleport implements Listener, AutoCloseable {
 
   /** The shortest cooldown the player qualifies for; the bypass permission removes it. */
   long cooldownMillis(Player p) {
-    if (p.hasPermission(BYPASS_COOLDOWN)) return 0;
+    if (p.hasPermission(BYPASS_COOLDOWN) || Bypass.active(p)) return 0;
     long seconds = plugin.getConfig().getLong("rtp.cooldown-seconds", 300);
     var groups = plugin.getConfig().getConfigurationSection("rtp.cooldown-groups");
     if (groups != null)
