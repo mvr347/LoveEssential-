@@ -955,7 +955,8 @@ public final class Revive implements Listener, AutoCloseable, DownedOracle, Revi
   private boolean free(Player helper) {
     return priceType().equals("none")
         || priceAmount() <= 0
-        || helper.hasPermission("loveessential.revive.free");
+        || helper.hasPermission("loveessential.revive.free")
+        || Bypass.active(helper);
   }
 
   private Material priceMaterial() {

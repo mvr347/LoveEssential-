@@ -47,3 +47,9 @@
   книга берёт ту же голову, что и книга: «книга с пером» (`8672085f…`) уже занята у компаса, и две разные кнопки выглядели бы одинаково.
 - **Затемнение при переходе столба — эффект «Слепота»** (`teleport-fade`), снимается только при неудачном переходе; при успехе длится до конца срока.
 - Ветка по умолчанию — `main`.
+- **Bypass виден другим плагинам только через `BypassService` (LoveCore, 2026-12-10).** `Bypass` реализует сервис, остальные плагины зовут
+  `LoveCore.bypassing(player)` (нет сервиса — `false`, ограничение остаётся). Зависимость `lovecore-api` в `pom.xml` указывает на jitpack-ветку
+  `main-SNAPSHOT`: пока LoveCore с `BypassService` не влит в `main`, локально ставить так:
+  `mvn install:install-file -Dfile=lovecore-api-1.0.0.jar -DgroupId=com.github.mvr347.LoveCore -DartifactId=lovecore-api -Dversion=main-SNAPSHOT`.
+  **Грабля:** запись выше про «RTP покрыт» была неверной — `rtp.cost` и цена воскрешения (`Revive#free`) bypass не проверяли, снимался только кулдаун.
+  Заявленное покрытие сверять с кодом (`grep Bypass.active` по месту, где зовут `charge`), а не по описанию.

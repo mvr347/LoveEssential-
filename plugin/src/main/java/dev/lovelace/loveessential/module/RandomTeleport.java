@@ -164,7 +164,7 @@ public final class RandomTeleport implements Listener, AutoCloseable {
       lang.send(p, "rtp.cooldown", Map.of("seconds", Long.toString(seconds(wait))));
       return;
     }
-    long cost = cost();
+    long cost = Bypass.active(p) ? 0 : cost();
     if (cost > 0 && !affordable(p, cost)) {
       sessions.remove(p.getUniqueId());
       lang.send(p, "rtp.no-funds", Map.of("amount", Long.toString(cost)));
@@ -456,7 +456,7 @@ public final class RandomTeleport implements Listener, AutoCloseable {
       lang.send(p, "rtp.world-disabled");
       return;
     }
-    long cost = cost();
+    long cost = Bypass.active(p) ? 0 : cost();
     if (cost > 0 && !affordable(p, cost)) {
       removeFade(p);
       lang.send(p, "rtp.no-funds", Map.of("amount", Long.toString(cost)));
