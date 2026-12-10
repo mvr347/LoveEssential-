@@ -133,6 +133,16 @@ public final class MenuStyle {
                 "fae6344cebacd21d8c6ca0d2e34b3c3492dc79bf443140d12a50887ae3eb7f8f";
             case NAME_TAG, FLOWER_BANNER_PATTERN ->
                 "c545c4aa97c19bed7cac1817fc5103fe8dd589fa120835a3e4e12f352230a5a6";
+            // 2026-12-09: heads for the NPC editor's buttons, taken from minecraft-heads.com (open book, scrolls, lever on,
+            // note block, shield, iron helmet, sword). Every hash was checked to resolve on textures.minecraft.net.
+            case BOOK, WRITABLE_BOOK ->
+                "c10a26a87549e06e0669f6c48f61478d23025b91d90ea2c4b9f804b9f796d04c";
+            case PAPER -> "777e40bb0b371b3745dfe5ed52033ffcfc8c82feefc25b34bac7aed1ff9ce58f";
+            case LEVER -> "a4fef753d5b4ff2a9cae75bc2edeb3153025abc5cc2744285f31964f9408a1f";
+            case NOTE_BLOCK -> "4ceeb77d4d25724a9caf2c7cdf2d88399b1417c6b9ff5213659b653be4376e3";
+            case SHIELD -> "252559f2bcead983f4b6561c2b5f2b588f0d6116d44666ceff1202079d27ca74";
+            case IRON_HELMET -> "e5eb0bd85aaddf0d29ed082eac03fcade43d0ee803b0e8162add28a6379fb54e";
+            case IRON_SWORD -> "50dfc8a3563bf996f5c1b74b0b015b2cceb2d04f94bbcdafb2299d8a5979fac1";
             default -> "d0d5a4eba140cbb34d45e40d62dd3f7e6584b2ab0b4155a0bcc603d5d750f793";
           };
       return head(texture, title, lore);

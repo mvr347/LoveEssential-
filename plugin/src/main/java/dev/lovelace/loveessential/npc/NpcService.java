@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.npc;
 
+import dev.lovelace.loveessential.module.Bypass;
 import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.api.*;
 import dev.lovelace.loveessential.api.LoveEssentialService.*;
@@ -319,7 +320,7 @@ public final class NpcService implements Listener, AutoCloseable {
 
   public CompletableFuture<NpcDefinition> save(NpcDefinition npc, long expected, String actor) {
     MainThread.require();
-    validate(npc);
+    validate(npc, Bypass.activeActor(actor));
     return store
         .saveNpc(npc.id(), expected, npc.revision(expected + 1), actor)
         .thenCompose(
@@ -336,6 +337,11 @@ public final class NpcService implements Listener, AutoCloseable {
   }
 
   public void validate(NpcDefinition n) {
+    validate(n, false);
+  }
+
+  /** {@code bypassCount}: an administrator in {@code /lea bypass} may exceed {@code npc.max-definitions}. */
+  public void validate(NpcDefinition n, boolean bypassCount) {
     var errors =
         validator(lang::contains)
             .validate(n, plugin.getConfig().getInt("npc.max-route-points", 128));
@@ -350,7 +356,8 @@ public final class NpcService implements Listener, AutoCloseable {
         || at.getY() < at.getWorld().getMinHeight()
         || at.getY() >= at.getWorld().getMaxHeight() - 2)
       throw new IllegalArgumentException("validation.position");
-    if (!definitions.containsKey(n.id())
+    if (!bypassCount
+        && !definitions.containsKey(n.id())
         && definitions.size() >= plugin.getConfig().getInt("npc.max-definitions", 1000))
       throw new IllegalArgumentException("validation.limit");
   }

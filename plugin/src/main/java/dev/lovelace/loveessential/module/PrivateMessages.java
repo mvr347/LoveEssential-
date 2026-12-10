@@ -183,8 +183,9 @@ public final class PrivateMessages implements Listener, AutoCloseable {
         else {
           var other = target(p, args[0]);
           if (other.equals(p)) throw new IllegalArgumentException("messages.ignore-self");
-          if (preferences(p).ignored().size()
-              >= plugin.getConfig().getInt("messages.max-ignored", 200))
+          if (!Bypass.active(p)
+              && preferences(p).ignored().size()
+                  >= plugin.getConfig().getInt("messages.max-ignored", 200))
             throw new IllegalArgumentException("messages.ignore-limit");
           change(
               p,
@@ -255,7 +256,7 @@ public final class PrivateMessages implements Listener, AutoCloseable {
     validate(text);
     long now = System.nanoTime();
     long delay = Math.max(0, plugin.getConfig().getLong("messages.cooldown-ms", 750)) * 1_000_000;
-    if (now - sent.getOrDefault(sender.getUniqueId(), now - delay) < delay)
+    if (!Bypass.active(sender) && now - sent.getOrDefault(sender.getUniqueId(), now - delay) < delay)
       throw new IllegalArgumentException("messages.cooldown");
     // Throttle cancelled attempts too; a filter can safely reject without generating replies.
     sent.put(sender.getUniqueId(), now);

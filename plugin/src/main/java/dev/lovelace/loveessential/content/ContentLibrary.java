@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.content;
 
+import dev.lovelace.loveessential.module.Bypass;
 import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.integration.LoveBridge;
 import dev.lovelace.loveessential.lang.Lang;
@@ -93,7 +94,7 @@ public final class ContentLibrary implements Listener, AutoCloseable {
       Craft value, long revision, String actor, Map<String, String> texts) {
     id(value.id());
     validate(value);
-    if (revision == 0 && crafts.size() >= plugin.getConfig().getInt("crafting.max-recipes", 512))
+    if (revision == 0 && !Bypass.activeActor(actor) && crafts.size() >= plugin.getConfig().getInt("crafting.max-recipes", 512))
       throw new IllegalArgumentException("content.limit");
     // Validate the native recipe before committing a definition that the server cannot register.
     nativeRecipe(value);

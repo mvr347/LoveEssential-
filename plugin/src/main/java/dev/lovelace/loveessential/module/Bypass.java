@@ -10,7 +10,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 
 /**
  * {@code /lea bypass}: an administrator's switch that lifts the limits LoveEssential puts on a player (counts, cooldowns, prices,
- * warm-ups, opening of waystones). It is NOT a switch for safety: combat, authentication, territory and server-stability budgets
+ * warm-ups, opening of waystones, definition counts, message and report cooldowns). It is NOT a switch for safety: combat, authentication, territory and server-stability budgets
  * (display entities, pathfinding nodes) stay as they are. The state lives in memory only and ends with the session.
  */
 public final class Bypass implements Listener {
@@ -21,6 +21,19 @@ public final class Bypass implements Listener {
   /** Whether the player has switched the bypass on and may still use it (the permission is re-checked on every question). */
   public static boolean active(Player p) {
     return p != null && ACTIVE.contains(p.getUniqueId()) && p.hasPermission(PERMISSION);
+  }
+
+  /**
+   * The same question for a saved record's actor (the player's UUID as text, or a non-player label such as "provider"). Resolves the
+   * player through the online list, so an actor that is offline or not a player never bypasses anything.
+   */
+  public static boolean activeActor(String actor) {
+    if (actor == null) return false;
+    try {
+      return active(org.bukkit.Bukkit.getPlayer(UUID.fromString(actor)));
+    } catch (IllegalArgumentException notAPlayer) {
+      return false;
+    }
   }
 
   /** Flips the switch; returns the new state. Needs the permission. */

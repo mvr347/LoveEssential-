@@ -1750,6 +1750,11 @@ public final class Waystones implements Listener, AutoCloseable {
     else p.hideEntity(plugin, e);
   }
 
+  /** "near-click" opens by either: walking up (scan) or a click, so it joins the "near" scan (owner, 2026-12-09). */
+  private static boolean isNearMode(String mode) {
+    return mode.equals("near") || mode.equals("near-click");
+  }
+
   /** Opens by walking up: checked once a second for every online player who has not opened a "near" stone yet. */
   private void scanNear() {
     if (!discovery() || !enabled()) return;
@@ -1757,7 +1762,7 @@ public final class Waystones implements Listener, AutoCloseable {
     double limit = radius * radius;
     // The stones that open by walking up, found once per scan instead of once per player and stone.
     var nearStones = new ArrayList<Waystone>();
-    for (var d : nodes.values()) if (modeOf(d.value()).equals("near")) nearStones.add(d.value());
+    for (var d : nodes.values()) if (isNearMode(modeOf(d.value()))) nearStones.add(d.value());
     if (nearStones.isEmpty()) return;
     for (var p : Bukkit.getOnlinePlayers()) {
       var set = seen.get(p.getUniqueId());
@@ -1830,13 +1835,7 @@ public final class Waystones implements Listener, AutoCloseable {
                                 "/waystone pay " + number(n.id())))));
         return;
       }
-      // "near-click" stones open by a click only close to the stone: the plain interact radius is wider than the opening one.
-      if (mode.equals("near-click")) {
-        double reach = n.radius() > 0 ? n.radius() : plugin.getConfig().getDouble("waystones.discovery.radius", 4);
-        if (p.getLocation().distanceSquared(n.anchor().location()) > reach * reach)
-          throw new IllegalArgumentException("waystones.near-click");
-      }
-      // "near" stones also open on a click, so a player who stands at one is never told to wait for the scan.
+      // "near" and "near-click" stones also open on a click, so a player who stands at one is never told to wait for the scan.
       discover(p, n);
     }
     travelMenu(p, id, 0);

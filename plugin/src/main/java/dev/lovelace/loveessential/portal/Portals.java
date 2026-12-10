@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.portal;
 
+import dev.lovelace.loveessential.module.Bypass;
 import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.api.*;
 import dev.lovelace.loveessential.condition.ActionEngine;
@@ -533,7 +534,9 @@ public final class Portals implements Listener, AutoCloseable {
   public CompletableFuture<Long> save(PortalDefinition d, long revision, String actor) {
     MainThread.require();
     validate(d, true);
-    if (revision == 0 && portals.size() >= plugin.getConfig().getInt("portal.max-portals", 128))
+    if (revision == 0
+        && !Bypass.activeActor(actor)
+        && portals.size() >= plugin.getConfig().getInt("portal.max-portals", 128))
       throw new IllegalArgumentException("portal-ui.limit");
     return store
         .save("portal", d.id(), revision, d, actor)
@@ -1339,8 +1342,9 @@ public final class Portals implements Listener, AutoCloseable {
       next.add(d.id());
       if (previous.contains(d.id()) || !allowed(p, d) || pending.containsKey(p.getUniqueId()))
         continue;
-      if (cooldowns.getOrDefault(p.getUniqueId(), Map.of()).getOrDefault(d.id(), 0L)
-          > System.currentTimeMillis()) continue;
+      if (!Bypass.active(p)
+          && cooldowns.getOrDefault(p.getUniqueId(), Map.of()).getOrDefault(d.id(), 0L)
+              > System.currentTimeMillis()) continue;
       pending.put(p.getUniqueId(), new Activation(d.id(), doc.revision(), ticks + d.warmupTicks()));
       if (d.warmupTicks() > 0) p.sendActionBar(lang.render("portal-ui.warming"));
     }

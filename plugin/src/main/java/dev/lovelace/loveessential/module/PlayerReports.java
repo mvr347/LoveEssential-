@@ -164,7 +164,7 @@ public final class PlayerReports implements Listener, AutoCloseable {
         .thenCompose(
             saved -> {
               long latest = saved.stream().mapToLong(d -> d.value().created()).max().orElse(0);
-              if (now - latest < cooldown)
+              if (!Bypass.active(p) && now - latest < cooldown)
                 throw new IllegalArgumentException("profile-reports.cooldown");
               // One open complaint per author and subject: repeating it must not inflate the count.
               if (saved.stream()
