@@ -119,6 +119,7 @@ public final class CommandSuggestions {
           out.addAll(
               List.of("menu", "меню", "module", "reload", "integrations", "backup", "tab", "таб"));
         if (sender.hasPermission(dev.lovelace.loveessential.module.Bypass.PERMISSION)) out.add("bypass");
+        if (sender.hasPermission("loveessential.admin")) out.add("ticket");
         for (String name : plugin.getDescription().getCommands().keySet())
           if (!name.equals("loveessential")
               && !name.equals("npc")
@@ -156,6 +157,11 @@ public final class CommandSuggestions {
       if (routed != null && !routed.equals("loveessential"))
         return complete(sender, routed, Arrays.copyOfRange(args, 1, args.length));
       if (!sender.hasPermission("loveessential.admin")) return List.of();
+      if (op.equals("ticket") || op.equals("билет")) {
+        if (args.length == 2) return List.of("give");
+        if (args.length == 3) return players(sender);
+        return List.of();
+      }
       if (op.equals("module") || op.equals("модуль")) {
         if (args.length == 2) return List.copyOf(LoveEssentialPlugin.MODULES);
         if (args.length == 3 && LoveEssentialPlugin.MODULES.contains(args[1]))

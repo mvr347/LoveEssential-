@@ -401,6 +401,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
             store,
             Math.clamp(getConfig().getLong("storage.profile-cache-mib", 16), 1, 256) * 1024 * 1024);
     essentialApi = api;
+    api.travelerTickets(() -> module("waystones") ? gameplay.waystones().ticket().create(1) : null);
     conditions.register(
         "flag",
         (p, a) -> {

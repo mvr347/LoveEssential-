@@ -180,6 +180,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
             if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.player-only");
             lang.send(p, Bypass.toggle(p) ? "bypass.on" : "bypass.off");
           }
+          case "ticket", "билет" -> ticket(sender, slice(args, 1));
           case "module", "модуль" -> {
             admin(sender);
             if (args.length < 2) {
@@ -1145,6 +1146,34 @@ public final class Commands implements CommandExecutor, TabCompleter {
   private static Player player(CommandSender s) {
     if (!(s instanceof Player p)) throw new IllegalArgumentException("errors.player-only");
     return p;
+  }
+
+  /** {@code /lea ticket give [player] [amount]}: hands out traveler's tickets (administrators only). */
+  private void ticket(CommandSender sender, String[] args) {
+    admin(sender);
+    if (args.length < 1 || !args[0].equalsIgnoreCase("give")) {
+      lang.send(sender, "waystones.ticket-usage");
+      return;
+    }
+    // Online players only: an offline lookup by name may block the main thread on a Mojang request.
+    Player target =
+        args.length > 1 ? Bukkit.getPlayerExact(args[1]) : sender instanceof Player self ? self : null;
+    if (target == null) throw new IllegalArgumentException("errors.not-found");
+    int amount = 1;
+    if (args.length > 2) {
+      try {
+        amount = Integer.parseInt(args[2]);
+      } catch (NumberFormatException bad) {
+        throw new IllegalArgumentException("errors.input");
+      }
+      if (amount < 1 || amount > 64) throw new IllegalArgumentException("errors.input");
+    }
+    var tickets = gameplay.waystones().ticket();
+    var item = tickets.create(amount);
+    var leftover = target.getInventory().addItem(item);
+    leftover.values().forEach(rest -> target.getWorld().dropItemNaturally(target.getLocation(), rest));
+    lang.send(sender, "waystones.ticket-given", Map.of("player", target.getName(), "amount", "" + amount));
+    if (sender != target) lang.send(target, "waystones.ticket-received");
   }
 
   private static void admin(CommandSender s) {

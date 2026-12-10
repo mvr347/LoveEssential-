@@ -36,6 +36,19 @@ public final class EssentialApi implements LoveEssentialService {
             profiles.invalidate(new dev.lovelace.loveessential.cache.ProfileCache.Key(player, key)));
   }
 
+  private volatile java.util.function.Supplier<org.bukkit.inventory.ItemStack> tickets = () -> null;
+
+  /** Wired by the plugin once the waystone module exists; the source is called on the main thread. */
+  public void travelerTickets(java.util.function.Supplier<org.bukkit.inventory.ItemStack> source) {
+    tickets = source;
+  }
+
+  @Override
+  public Optional<org.bukkit.inventory.ItemStack> travelerTicket() {
+    MainThread.require();
+    return Optional.ofNullable(tickets.get());
+  }
+
   public Optional<NpcDefinition> npc(String id) {
     return npcs.get(id);
   }

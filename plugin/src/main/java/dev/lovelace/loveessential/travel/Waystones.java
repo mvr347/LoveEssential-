@@ -108,6 +108,8 @@ public final class Waystones implements Listener, AutoCloseable {
     final long due;
     LoveEconomy chargedBy;
     boolean loading, moving, settled, faded;
+    /** A ticket was spent for this trip (only with {@code consume-per-trip}); it is returned when the trip fails. */
+    boolean ticketSpent;
 
     Flight(Player p, Waystone from, Waystone to, Waystone.Route route, long due) {
       player = p;
@@ -180,6 +182,24 @@ public final class Waystones implements Listener, AutoCloseable {
     this.lang = lang;
     this.love = love;
     key = new NamespacedKey(plugin, "waystone");
+    ticket = new TravelerTicket(plugin, lang);
+  }
+
+  private final TravelerTicket ticket;
+
+  /** The traveler's ticket helper (creation for the carriage shop, the admin command and the API). */
+  public TravelerTicket ticket() {
+    return ticket;
+  }
+
+  /** Whether this player travels without price, warm-up, cooldown or route permission: bypass or a ticket in the inventory. */
+  private boolean freeTrip(Player p) {
+    return TravelerTicket.freeTrip(Bypass.active(p), ticket.holds(p));
+  }
+
+  /** Destinations that are still closed to the player open for the trip when it is free (the discovery bookkeeping is not touched). */
+  private boolean travelOpen(Player p, Waystone n) {
+    return opened(p, n) || ticket.holds(p);
   }
 
   public static void validate(org.bukkit.configuration.ConfigurationSection c) {
@@ -1817,6 +1837,11 @@ public final class Waystones implements Listener, AutoCloseable {
       if (!near(p, n)) throw new IllegalArgumentException("waystones.nearby");
       if (seen.get(p.getUniqueId()) == null) throw new IllegalArgumentException("waystones.busy");
       String mode = modeOf(n);
+      if (mode.equals("paid") && ticket.holds(p)) {
+        // A ticket holder is not asked to pay for the stone; it is not marked opened, so losing the ticket costs nothing extra.
+        travelMenu(p, id, 0);
+        return;
+      }
       if (mode.equals("paid")) {
         long cost = openCost(n);
         p.sendMessage(
@@ -1864,7 +1889,7 @@ public final class Waystones implements Listener, AutoCloseable {
     var routes =
         n.routes().stream()
             .filter(r -> nodes.containsKey(r.target()))
-            .filter(r -> opened(p, node(r.target())) || !node(r.target()).hidden())
+            .filter(r -> travelOpen(p, node(r.target())) || !node(r.target()).hidden())
             .toList();
     int page = page(requested, routes.size());
     var m = menu(p, "travel", List.of(source, page));
@@ -1889,7 +1914,7 @@ public final class Waystones implements Listener, AutoCloseable {
               status(p, r, target));
       var lore =
           plugin.getConfig().getStringList("waystones.gui.menus.waystones-travel.route-lore");
-      if (!opened(p, target)) {
+      if (!travelOpen(p, target)) {
         card(
             m,
             MenuStyle.CONTENT[i % 21],
@@ -1923,11 +1948,11 @@ public final class Waystones implements Listener, AutoCloseable {
 
   /** The route as this player pays and waits for it: free, instant and without a permission under {@code /lea bypass}. */
   private Waystone.Route effective(Player p, Waystone.Route r) {
-    return Bypass.active(p) ? new Waystone.Route(r.target(), 0, 0, 0, "") : r;
+    return freeTrip(p) ? new Waystone.Route(r.target(), 0, 0, 0, "") : r;
   }
 
   private boolean cooling(Player p) {
-    return !Bypass.active(p) && cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
+    return !freeTrip(p) && cooldowns.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
   }
 
   private String status(Player p, Waystone.Route original, Waystone destination) {
@@ -1960,7 +1985,7 @@ public final class Waystones implements Listener, AutoCloseable {
                 .filter(a -> a.target().equals(target))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("waystones.not-found")));
-    if (!opened(p, to)) throw new IllegalArgumentException("waystones.locked");
+    if (!travelOpen(p, to)) throw new IllegalArgumentException("waystones.locked");
     check(p, r, to);
     if (cooling(p)) throw new IllegalArgumentException("waystones.cooling");
     if (r.cost() > 0 && love.economy().filter(e -> e.has(p, r.cost())).isEmpty())
@@ -2061,6 +2086,15 @@ public final class Waystones implements Listener, AutoCloseable {
                             finish(f, false);
                             return;
                           }
+                          // The ticket is checked again here: it may have been dropped during the chunk load.
+                          if (TravelerTicket.spendsTicket(
+                              Bypass.active(f.player), ticket.holds(f.player), ticket.consumePerTrip())) {
+                            if (!ticket.consumeOne(f.player)) {
+                              finish(f, false);
+                              return;
+                            }
+                            f.ticketSpent = true;
+                          }
                           if (f.route.cost() > 0) {
                             var economy = love.economy().orElse(null);
                             if (economy == null || !economy.charge(f.player, f.route.cost())) {
@@ -2109,6 +2143,7 @@ public final class Waystones implements Listener, AutoCloseable {
     f.settled = true;
     flights.remove(f.player.getUniqueId(), f);
     if (!arrived && f.faded) f.player.removePotionEffect(org.bukkit.potion.PotionEffectType.BLINDNESS);
+    if (!arrived && f.ticketSpent && f.player.isOnline()) ticket.giveBack(f.player);
     if (!arrived && f.chargedBy != null) {
       if (f.player.isOnline()) {
         try {

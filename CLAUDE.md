@@ -53,3 +53,7 @@
   `mvn install:install-file -Dfile=lovecore-api-1.0.0.jar -DgroupId=com.github.mvr347.LoveCore -DartifactId=lovecore-api -Dversion=main-SNAPSHOT`.
   **Грабля:** запись выше про «RTP покрыт» была неверной — `rtp.cost` и цена воскрешения (`Revive#free`) bypass не проверяли, снимался только кулдаун.
   Заявленное покрытие сверять с кодом (`grep Bypass.active` по месту, где зовут `charge`), а не по описанию.
+- **Билет путника (2026-12-10)**: предмет с PDC-ключом `traveler_ticket` в инвентаре = bypass ТОЛЬКО для столбов (цена 0, без прогрева и перерыва, право маршрута не нужно,
+  закрытые точки назначения открыты для поездки). Хук: `Waystones#freeTrip` / `travelOpen`; `opened()` остаётся только про bypass, билет не отмечает столб открытым.
+  Конфиг лежит под `waystones.traveler-ticket.*` (`itemsadder-id`, `consume-per-trip`, по умолчанию билет постоянный). При `consume-per-trip` билет снимается в `move()` прямо
+  перед списанием и возвращается, если переход не удался. **Грабля (повтор):** значение в yml с `: ` без кавычек (`ticket-given`) снова уронило запуск плагина — кавычить всегда.
