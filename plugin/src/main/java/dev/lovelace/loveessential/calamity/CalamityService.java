@@ -153,6 +153,7 @@ public final class CalamityService implements Listener, AutoCloseable {
   private final Set<UUID> barShown = new HashSet<>();
   private final Map<Material, Integer> harvested = new EnumMap<>(Material.class);
   private Cache<Long, Boolean> protection;
+  private final dev.lovelace.loveessential.calamity.event.WorldEvents events;
 
   private Saved saved = new Saved();
   private CalamitySettings settings;
@@ -180,6 +181,7 @@ public final class CalamityService implements Listener, AutoCloseable {
     this.lang = lang;
     this.love = love;
     this.invasionKey = new NamespacedKey(plugin, "invasion");
+    this.events = new dev.lovelace.loveessential.calamity.event.WorldEvents(plugin, main, store, lang, love, () -> settings);
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -206,6 +208,7 @@ public final class CalamityService implements Listener, AutoCloseable {
                     }));
     Bukkit.getOnlinePlayers().forEach(this::loadHealth);
     task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20, 20);
+    events.start();
   }
 
   private void restore(String json) {
@@ -232,6 +235,7 @@ public final class CalamityService implements Listener, AutoCloseable {
     if (task != null) task.cancel();
     hideBar();
     removeInvasionMobs();
+    events.close();
     org.bukkit.event.HandlerList.unregisterAll(this);
     if (loaded) {
       try {
@@ -1011,6 +1015,7 @@ public final class CalamityService implements Listener, AutoCloseable {
     String sub = args.length == 0 ? "info" : args[0].toLowerCase(Locale.ROOT);
     switch (sub) {
       case "info" -> info(p);
+      case "meteor", "rift", "clear", "list", "astrologer" -> events.command(p, sub, args);
       case "start" -> {
         requireAdmin(p);
         startCommand(p, args);
@@ -1170,20 +1175,26 @@ public final class CalamityService implements Listener, AutoCloseable {
   }
 
   public List<String> suggestions(Player p, String[] args) {
-    if (!admin(p)) return args.length <= 1 ? List.of("info") : List.of();
+    if (!admin(p))
+      return args.length <= 1
+          ? List.of("info", "astrologer")
+          : args.length == 2 && args[0].equalsIgnoreCase("astrologer") ? List.of("observe") : List.of();
     var types = Arrays.stream(Type.values()).map(t -> t.key).toList();
     if (args.length <= 1)
-      return List.of("info", "start", "stop", "threat", "disease", "simulate", "log");
+      return List.of("info", "start", "stop", "threat", "disease", "simulate", "log", "meteor", "rift", "clear", "list", "astrologer");
     String sub = args[0].toLowerCase(Locale.ROOT);
     if (args.length == 2) {
       return switch (sub) {
         case "start", "threat", "simulate" -> types;
         case "disease" -> Arrays.stream(Disease.values()).map(d -> d.key).toList();
+        case "meteor", "rift" -> List.of("start", "clear", "list");
+        case "astrologer" -> List.of("observe", "create", "bind", "unbind");
         default -> List.of();
       };
     }
     if (args.length == 3) {
       return switch (sub) {
+        case "meteor", "rift" -> args[1].equalsIgnoreCase("start") ? List.of("quiet", "loud") : List.of();
         case "start", "simulate" -> List.of("mild", "normal", "heavy");
         case "disease" -> {
           var out = new ArrayList<>(List.of("on", "off"));
@@ -1193,6 +1204,7 @@ public final class CalamityService implements Listener, AutoCloseable {
         default -> List.of();
       };
     }
+    if (args.length == 4 && (sub.equals("meteor") || sub.equals("rift"))) return List.of("now");
     return args.length == 4 && sub.equals("disease") ? List.of("cure") : List.of();
   }
 

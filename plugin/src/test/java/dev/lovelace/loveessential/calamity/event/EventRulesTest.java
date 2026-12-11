@@ -1,0 +1,184 @@
+package dev.lovelace.loveessential.calamity.event;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.lovelace.loveessential.calamity.event.EventRules.*;
+import java.util.Random;
+import org.junit.jupiter.api.Test;
+
+class EventRulesTest {
+  @Test
+  void hardLimitsClampBadConfig() {
+    assertEquals(20, EventRules.checkTicks(1));
+    assertEquals(40, EventRules.checkTicks(500));
+    assertEquals(50, EventRules.fxRadius(500));
+    assertEquals(35, EventRules.fxRadius(1));
+    assertEquals(2, EventRules.maxActive(9));
+    assertEquals(1, EventRules.maxActive(0));
+    assertEquals(5, EventRules.craterRadius(50));
+    assertEquals(3, EventRules.craterRadius(0));
+    assertEquals(4, EventRules.degradeRadius(9));
+    assertEquals(8, EventRules.mobCap(100));
+    assertEquals(6, EventRules.mobCap(1));
+  }
+
+  @Test
+  void loudNeedsCrowd() {
+    assertFalse(EventRules.loudAllowed(4, 5));
+    assertTrue(EventRules.loudAllowed(5, 5));
+    assertEquals(0, EventRules.loudRateScale(4, 5));
+    assertEquals(1, EventRules.loudRateScale(5, 5));
+    assertEquals(2, EventRules.loudRateScale(100, 5), 1e-9);
+  }
+
+  @Test
+  void chanceIsPerHourRateIndependentOfCheckLength() {
+    double minute = EventRules.chancePerCheck(0.3, 60_000);
+    // 60 checks of a minute equal one hour: survival probability is the same for any split.
+    double hour = EventRules.chancePerCheck(0.3, 3_600_000);
+    assertEquals(1 - hour, Math.pow(1 - minute, 60), 1e-9);
+    assertEquals(0, EventRules.chancePerCheck(0, 60_000));
+    assertEquals(0, EventRules.chancePerCheck(1, 0));
+  }
+
+  @Test
+  void activeLimitsHoldAndChainsRespectThem() {
+    assertTrue(EventRules.canStart(1, 2));
+    assertFalse(EventRules.canStart(2, 2));
+    assertFalse(EventRules.canStart(2, 99));
+    assertTrue(EventRules.canStart(0, 0));
+    assertFalse(EventRules.canStart(1, 0));
+    assertFalse(EventRules.chain(1.0, 2, 2, new Random(1)));
+    assertTrue(EventRules.chain(1.0, 1, 2, new Random(1)));
+    assertFalse(EventRules.chain(0.0, 0, 2, new Random(1)));
+  }
+
+  @Test
+  void scrapChanceGrowsWithParticipantsAndIsCapped() {
+    double one = EventRules.scrapChance(0.15, 0.06, 0.5, 1, 1);
+    double four = EventRules.scrapChance(0.15, 0.06, 0.5, 4, 1);
+    assertEquals(0.15, one, 1e-9);
+    assertEquals(0.33, four, 1e-9);
+    assertEquals(0.5, EventRules.scrapChance(0.15, 0.06, 0.5, 50, 1), 1e-9);
+    assertEquals(0.5 * 1.6, EventRules.scrapChance(0.15, 0.06, 0.5, 50, 1.6), 1e-9);
+    assertEquals(1, EventRules.scrapChance(0.9, 0.5, 1, 9, 5));
+    assertEquals(0.15, EventRules.scrapChance(0.15, 0.06, 0.5, 0, 1), 1e-9);
+  }
+
+  @Test
+  void quietPaysMoreAndLateRiftPaysMore() {
+    assertEquals(1.6, EventRules.flavourLoot(Flavour.QUIET, 1.6));
+    assertEquals(1, EventRules.flavourLoot(Flavour.LOUD, 1.6));
+    assertEquals(1, EventRules.flavourLoot(Flavour.QUIET, 0.2));
+    assertEquals(1, EventRules.riftLateLoot(100, 900, 1.0));
+    assertEquals(2, EventRules.riftLateLoot(700, 900, 1.0));
+  }
+
+  @Test
+  void wavesStayInRange() {
+    assertEquals(3, EventRules.waveSize(3, 6, 0, false));
+    assertEquals(6, EventRules.waveSize(3, 6, 1, false));
+    assertEquals(6, EventRules.waveSize(3, 6, 0, true));
+    assertEquals(6, EventRules.waveSize(1, 99, 1, false));
+    assertEquals(3, EventRules.waveSize(0, 99, -5, false));
+  }
+
+  @Test
+  void raidersAre8To12AndTopUpHonoursAtOnceCap() {
+    assertEquals(8, EventRules.raiders(8, 12, 0, 8, 8));
+    assertEquals(12, EventRules.raiders(8, 12, 40, 8, 8));
+    assertEquals(12, EventRules.raiders(1, 99, 40, 8, 8));
+    assertTrue(EventRules.raiders(8, 12, 0, 1, 8) >= 4);
+    assertTrue(EventRules.raiders(8, 12, 0, 1, 8) < 8);
+    assertEquals(3, EventRules.topUp(5, 8, 10));
+    assertEquals(0, EventRules.topUp(8, 8, 10));
+    assertEquals(2, EventRules.topUp(0, 8, 2));
+    assertEquals(0, EventRules.topUp(0, 8, -3));
+    assertEquals(8, EventRules.topUp(0, 100, 99));
+  }
+
+  @Test
+  void meteorLifecycle() {
+    long warn = 1000, fall = 400, life = 100_000;
+    assertEquals(MeteorStage.INCOMING, EventRules.meteorStage(0, warn, fall, life, -1, -1));
+    assertEquals(MeteorStage.FALLING, EventRules.meteorStage(1100, warn, fall, life, -1, -1));
+    assertEquals(MeteorStage.HOT, EventRules.meteorStage(2000, warn, fall, life, -1, -1));
+    assertEquals(MeteorStage.HOT, EventRules.meteorStage(5000, warn, fall, life, 6000, -1));
+    assertEquals(MeteorStage.COOLED, EventRules.meteorStage(6000, warn, fall, life, 6000, -1));
+    assertEquals(MeteorStage.ENDING, EventRules.meteorStage(9000, warn, fall, life, 6000, 9000));
+    assertEquals(MeteorStage.ENDING, EventRules.meteorStage(life, warn, fall, life, -1, -1));
+    // Quiet: no warning, no fall.
+    assertEquals(MeteorStage.HOT, EventRules.meteorStage(0, 0, 0, life, -1, -1));
+  }
+
+  @Test
+  void riftLifecycle() {
+    long warn = 1000, life = 10_000, closing = 500, linger = 2000;
+    assertEquals(RiftStage.INCOMING, EventRules.riftStage(500, warn, life, closing, -1, linger));
+    assertEquals(RiftStage.OPEN, EventRules.riftStage(1000, warn, life, closing, -1, linger));
+    assertEquals(RiftStage.CLOSING, EventRules.riftStage(warn + life, warn, life, closing, -1, linger));
+    assertEquals(RiftStage.ENDING, EventRules.riftStage(warn + life + closing, warn, life, closing, -1, linger));
+    assertEquals(RiftStage.SEALED, EventRules.riftStage(5000, warn, life, closing, 4000, linger));
+    assertEquals(RiftStage.ENDING, EventRules.riftStage(6000, warn, life, closing, 4000, linger));
+    // Sealing during the closing wave still ends the rift on the seal timer.
+    assertEquals(RiftStage.SEALED, EventRules.riftStage(warn + life + 100, warn, life, closing, warn + life, linger));
+  }
+
+  @Test
+  void sealMeterFillsMeltsAndNeedsTime() {
+    var meter = new SealMeter(EventRules.sealMillis(12));
+    meter.advance(11_000, true);
+    assertFalse(meter.done());
+    meter.advance(4000, false);
+    assertEquals(9000, meter.progress());
+    meter.advance(3000, true);
+    assertTrue(meter.done());
+    assertEquals(10_000, EventRules.sealMillis(1));
+    assertEquals(15_000, EventRules.sealMillis(99));
+  }
+
+  @Test
+  void announceDelayIsOneToTwoMinutes() {
+    var r = new Random(7);
+    for (int i = 0; i < 200; i++) {
+      long d = EventRules.announceDelayMillis(0, 9999, r);
+      assertTrue(d >= 60_000 && d <= 120_000);
+    }
+  }
+
+  @Test
+  void observationExpires() {
+    long now = 10_000_000_000L;
+    assertTrue(EventRules.observationValid(now - 3_600_000, now, 6));
+    assertFalse(EventRules.observationValid(now - 7 * 3_600_000L, now, 6));
+    assertFalse(EventRules.observationValid(0, now, 6));
+    assertFalse(EventRules.observationValid(now + 1, now, 6));
+  }
+
+  @Test
+  void hintsAreCoarseNotExact() {
+    for (int c = -1000; c < 1000; c += 37) {
+      int a = EventRules.approximate(c, 100, 49);
+      assertTrue(Math.abs(a - c) <= 100, "hint must stay near the truth");
+      assertEquals(0, a % 100);
+    }
+    assertEquals(0, EventRules.approximate(10, 100, 0));
+  }
+
+  @Test
+  void degradationChainsGrassToDirtToStone() {
+    assertEquals("DIRT", EventRules.degrade("GRASS_BLOCK"));
+    assertEquals("STONE", EventRules.degrade("DIRT"));
+    assertNull(EventRules.degrade("STONE"));
+    assertNull(EventRules.degrade("OAK_PLANKS"));
+  }
+
+  @Test
+  void waveDelayInBounds() {
+    var r = new Random(3);
+    for (int i = 0; i < 100; i++) {
+      long d = EventRules.waveDelayMillis(20, 30, r);
+      assertTrue(d >= 20_000 && d <= 30_000);
+    }
+  }
+}
