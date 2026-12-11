@@ -97,6 +97,12 @@ public final class Commands implements CommandExecutor, TabCompleter {
 
   private dev.lovelace.loveessential.tab.TabCommands tabCommands;
 
+  private dev.lovelace.loveessential.carriage.Carriage carriage;
+
+  public void carriage(dev.lovelace.loveessential.carriage.Carriage value) {
+    this.carriage = value;
+  }
+
   public void tab(dev.lovelace.loveessential.tab.TabModule tab) {
     this.tabCommands =
         new dev.lovelace.loveessential.tab.TabCommands(
@@ -181,6 +187,10 @@ public final class Commands implements CommandExecutor, TabCompleter {
             lang.send(p, Bypass.toggle(p) ? "bypass.on" : "bypass.off");
           }
           case "ticket", "билет" -> ticket(sender, slice(args, 1));
+          case "carriage", "возничий" -> {
+            if (carriage == null || !plugin.module("carriage")) throw new IllegalArgumentException("errors.module-disabled");
+            carriage.command(sender, slice(args, 1));
+          }
           case "module", "модуль" -> {
             admin(sender);
             if (args.length < 2) {
@@ -1231,6 +1241,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
                             p, CommandSuggestions.resolve(plugin, args[0]), slice(args, 1))
                         : new CommandSuggestions(plugin, npcs, gameplay, love, messages, profiles)
                             .revive(revive)
+                            .carriage(carriage)
                             .complete(sender, cmd.getName(), args);
     String prefix = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
     return candidates.stream()
