@@ -52,7 +52,8 @@ public class LoveEssentialPlugin extends JavaPlugin {
           "waystones",
           "calamities",
           "secrets",
-          "achievements");
+          "achievements",
+          "carriage");
   private MechanicsService mechanics;
 
   public void mechanicsChanged(org.bukkit.entity.Player player) {
@@ -101,6 +102,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
   private dev.lovelace.loveessential.content.ContentLibrary content;
   private dev.lovelace.loveessential.content.ContentMenus contentMenus;
   private dev.lovelace.loveessential.content.StarterItems starter;
+  private dev.lovelace.loveessential.carriage.Carriage carriage;
   private dev.lovelace.loveessential.module.ModulePolicy modulePolicy;
 
   public boolean environmentAllows(String module, org.bukkit.entity.Player p) {
@@ -401,6 +403,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
             store,
             Math.clamp(getConfig().getLong("storage.profile-cache-mib", 16), 1, 256) * 1024 * 1024);
     essentialApi = api;
+    api.travelerTickets(() -> module("waystones") ? gameplay.waystones().ticket().create(1) : null);
     conditions.register(
         "flag",
         (p, a) -> {
@@ -428,6 +431,9 @@ public class LoveEssentialPlugin extends JavaPlugin {
     content = new dev.lovelace.loveessential.content.ContentLibrary(this, main, store, lang, love);
     starter =
         new dev.lovelace.loveessential.content.StarterItems(this, main, store, lang, love, content);
+    carriage =
+        new dev.lovelace.loveessential.carriage.Carriage(
+            this, main, store, lang, love, npcs, gameplay.waystones().ticket());
     contentMenus =
         new dev.lovelace.loveessential.content.ContentMenus(
             this, main, lang, love, content, starter, menus, actions);
@@ -471,6 +477,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
     commands.secrets(secrets);
     commands.achievements(achievements);
     commands.tab(tab);
+    commands.carriage(carriage);
     for (String name : getDescription().getCommands().keySet()) {
       var command = getCommand(name);
       if (command != null) {
@@ -499,6 +506,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
                     gameplay.load(),
                     content.load(),
                     starter.load(),
+                    carriage.load(),
                     extensions.load()))
         .whenComplete(
             (v, error) ->
@@ -529,6 +537,14 @@ public class LoveEssentialPlugin extends JavaPlugin {
     MainThread.require();
     if (module("npc")) npcs.start();
     getServer().getPluginManager().registerEvents(new dev.lovelace.loveessential.module.Bypass(), this);
+    // Other Love* plugins ask the core whether a player bypasses limits; the answer lives here.
+    getServer()
+        .getServicesManager()
+        .register(
+            dev.lovelace.lovecore.api.bypass.BypassService.class,
+            dev.lovelace.loveessential.module.Bypass::active,
+            this,
+            ServicePriority.Normal);
     gameplay.start();
     nicknames.start();
     messages.start();
@@ -558,6 +574,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
             ServicePriority.Normal);
     mechanics.start();
     starter.start();
+    carriage.start();
     extensions.start();
     displayPrefs.start();
     joinQuit.start();
@@ -837,6 +854,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
     }
     dev.lovelace.loveessential.module.RandomTeleport.validate(config);
     dev.lovelace.loveessential.module.Revive.validate(config);
+    dev.lovelace.loveessential.carriage.Carriage.validate(config);
     dev.lovelace.loveessential.calamity.CalamityService.validate(config);
     bounded(config, "portal.max-portals", 1, 1024);
     bounded(config, "portal.max-volume", 1, 262144);
@@ -948,6 +966,7 @@ public class LoveEssentialPlugin extends JavaPlugin {
       if (achievements != null) closeSafely("achievements", achievements::close);
       if (extensions != null) closeSafely("extensions", extensions::close);
       if (contentMenus != null) closeSafely("contentMenus", contentMenus::close);
+      if (carriage != null) closeSafely("carriage", carriage::close);
       if (starter != null) closeSafely("starter", starter::close);
       if (content != null) closeSafely("content", content::close);
       if (menus != null) closeSafely("menus", menus::close);

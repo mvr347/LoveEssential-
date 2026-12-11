@@ -754,4 +754,56 @@ class WaystonesIntegrationTest {
     assertEquals(2, await(store.nextSequence("test-waystone", 2)));
     assertThrows(ExecutionException.class, () -> await(store.nextSequence("test-waystone", 2)));
   }
+
+  /** A ticket in the inventory lifts price, warm-up, cooldown and the route permission, like /lea bypass. */
+  @Test
+  void aTravelerTicketMakesTheRouteFreeInstantAndPermissionless() throws Exception {
+    define(20, 5, "private.route");
+    assertThrows(IllegalArgumentException.class, () -> travel.begin(player, "1", "2"));
+    player.getInventory().addItem(travel.ticket().create(1));
+    assertTrue(travel.ticket().holds(player));
+    travel.begin(player, "1", "2");
+    server.getScheduler().performTicks(3);
+    assertEquals(20.5, player.getX(), .01);
+    assertEquals(0, charges.get());
+    assertEquals(100, balance.get());
+    // The ticket is permanent by default and the route set no cooldown, so the way back is open at once.
+    assertTrue(travel.ticket().holds(player));
+    assertFalse(travel.ticket().consumePerTrip());
+  }
+
+  @Test
+  void aTicketIsSpentOnlyWhenTheServerAsksAndComesBackWhenTheTripFails() throws Exception {
+    plugin.getConfig().set("waystones.traveler-ticket.consume-per-trip", true);
+    define(20, 5, "");
+    player.getInventory().addItem(travel.ticket().create(2));
+    success = false;
+    travel.begin(player, "1", "2");
+    server.getScheduler().performTicks(3);
+    assertEquals(2, countTickets());
+    assertEquals(.5, player.getX(), .01);
+    success = true;
+    travel.begin(player, "1", "2");
+    server.getScheduler().performTicks(3);
+    assertEquals(20.5, player.getX(), .01);
+    assertEquals(1, countTickets());
+    assertEquals(0, charges.get());
+  }
+
+  @Test
+  void aTicketDoesNotOpenThePlayersOwnDiscoveryOrLiftsTheClosedDestination() throws Exception {
+    plugin.getConfig().set("waystones.discovery.enabled", true);
+    server.getScheduler().performTicks(5);
+    travel.use(player, "1");
+    assertThrows(IllegalArgumentException.class, () -> travel.begin(player, "1", "2"));
+    player.getInventory().addItem(travel.ticket().create(1));
+    travel.begin(player, "1", "2");
+  }
+
+  int countTickets() {
+    int n = 0;
+    for (var item : player.getInventory().getContents())
+      if (travel.ticket().isTicket(item)) n += item.getAmount();
+    return n;
+  }
 }

@@ -1,0 +1,108 @@
+# Возничий (2026-12-10): NPC открывает меню с вкладками «Маршруты» и «Лавка».
+# Маршруты владелец создаёт вручную командой /lea carriage route add <id> <цена> [название]: точка прибытия — место, где стоит админ.
+enabled: true
+access:
+  allowed-worlds: []
+  denied-worlds: []
+  allowed-gamemodes: []
+  denied-gamemodes:
+  - SPECTATOR
+  allowed-states: []
+  denied-states: []
+  required-states: []
+rides:
+  # 2026-12-10: 3 секунды стоять на месте — достаточно, чтобы не уезжать от боя случайным кликом, и не раздражает; у столбов то же самое по смыслу.
+  warmup-seconds: 3
+  # 2026-12-10: небольшая пауза против зацикленных поездок туда-обратно; цена поездки уже сдерживает остальное.
+  cooldown-seconds: 10
+# 2026-12-10: потолок числа маршрутов, чтобы меню оставалось читаемым (21 запись на страницу), а база — небольшой.
+max-routes: 100
+# 2026-12-10: пауза между кликами в меню — двойной клик не должен запускать вторую поездку или вторую покупку.
+click-delay-ms: 600
+shop:
+  # 2026-12-10: цены записаны как в остальных конфигах Love* (15i, 1g 50c); число без буквы — медные единицы.
+  # 2026-12-11: цены назначил владелец: билет 1g, свиток игрока 12i, свиток координат 8i.
+  # Билет постоянный (не сгорает), поэтому дороже свитков; свитки — одноразовые.
+  ticket-price: 1g
+  teleport-scroll-price: 12i
+  coordinate-scroll-price: 8i
+messages:
+  carriage:
+    tab-routes: <gold>Маршруты
+    tab-routes-lore:
+    - <gray>Куда довезёт возничий.
+    - <dark_gray>─────────────────────
+    - <green>ЛКМ <dark_gray>— <gray>открыть
+    tab-shop: <gold>Лавка
+    tab-shop-lore:
+    - <gray>Билет путника и свитки перемещения.
+    - <dark_gray>─────────────────────
+    - <green>ЛКМ <dark_gray>— <gray>открыть
+    tab-here-lore:
+    - <gray>Эта вкладка открыта.
+    route-title: <gold><name>
+    route-lore:
+    - '<gray>Мир: <white><world>'
+    - '<gray>Расстояние: <white><distance>'
+    - '<gray>Цена: <white><price>'
+    - <dark_gray>─────────────────────
+    - <green>ЛКМ <dark_gray>— <gray>поехать
+    routes-empty: <gray>Маршрутов пока нет
+    routes-empty-lore:
+    - <gray>Администратор добавляет их командой
+    - <white>/lea carriage route add
+    shop-ticket-title: <gold>Билет путника
+    shop-ticket-name: билет путника
+    shop-ticket-lore:
+    - <gray>Постоянный: с ним путевые столбы
+    - <gray>бесплатны и без ожидания.
+    - '<gray>Цена: <white><price>'
+    - <dark_gray>─────────────────────
+    - <green>ЛКМ <dark_gray>— <gray>купить
+    shop-teleport-scroll-title: <gold>Свиток телепортации к игроку
+    shop-teleport-scroll-name: свиток телепортации к игроку
+    shop-teleport-scroll-lore:
+    - <gray>Одноразовый: переносит к игроку.
+    - '<gray>Цена: <white><price>'
+    - <dark_gray>─────────────────────
+    - <green>ЛКМ <dark_gray>— <gray>купить
+    shop-coordinate-scroll-title: <gold>Свиток телепортации по координатам
+    shop-coordinate-scroll-name: свиток телепортации по координатам
+    shop-coordinate-scroll-lore:
+    - <gray>Одноразовый: переносит в точку.
+    - '<gray>Цена: <white><price>'
+    - <dark_gray>─────────────────────
+    - <green>ЛКМ <dark_gray>— <gray>купить
+    free: <green>бесплатно
+    started: '<gray>Возничий готовит повозку до <gold><name><gray>. Стойте на месте: <white><seconds> с'
+    countdown: '<gray>Отправление через <white><seconds> с'
+    arrived: '<green>Вы приехали: <gold><name>'
+    cancelled: <red>Поездка отменена.
+    bought: '<green>Куплено: <white><item>'
+    busy: <red>Вы уже в пути.
+    cooling: <red>Возничий ещё отдыхает, подождите немного.
+    blocked: <red>Сейчас поездка невозможна.
+    no-funds: <red>Не хватает монет.
+    no-economy: <red>Экономика недоступна.
+    no-room: <red>Освободите место в инвентаре.
+    shop-unavailable: <red>Этот товар сейчас недоступен.
+    route-missing: <red>Такого маршрута нет.
+    unavailable: <red>Точка прибытия недоступна.
+    bad-id: '<red>Идентификатор: латиница, цифры, «-» и «_», до 32 знаков.'
+    bad-name: '<red>Название: до 40 знаков, без символов < и >.'
+    bad-price: '<red>Цена записывается так: 15i, 1g 50c или число.'
+    route-exists: <red>Такой маршрут уже есть.
+    route-limit: <red>Достигнут лимит маршрутов.
+    route-added: '<green>Маршрут <white><id> <green>добавлен: <white><name><green>, цена <white><price>'
+    route-removed: '<green>Маршрут <white><id> <green>удалён.'
+    route-priced: '<green>Цена маршрута <white><id><green>: <white><price>'
+    route-renamed: '<green>Маршрут <white><id><green> переименован: <white><name>'
+    list-empty: <gray>Маршрутов нет.
+    list-line: '<gray><id> <dark_gray>— <white><name> <dark_gray>— <white><price>'
+    usage: '<gray>/lea carriage route add|remove|list|price|rename, /lea carriage npc create|bind|unbind|list'
+    npc-name: Возничий
+    npc-none: '<red>NPC не найден: посмотрите на него или создайте командой create.'
+    npc-bound: '<green>NPC <white><id> <green>теперь возничий.'
+    npc-unbound: '<green>NPC <white><id> <green>больше не возничий.'
+    npc-empty: <gray>Возничих нет.
+    npc-line: '<gray>NPC <white><id>'

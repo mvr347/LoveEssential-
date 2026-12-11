@@ -97,6 +97,12 @@ public final class Commands implements CommandExecutor, TabCompleter {
 
   private dev.lovelace.loveessential.tab.TabCommands tabCommands;
 
+  private dev.lovelace.loveessential.carriage.Carriage carriage;
+
+  public void carriage(dev.lovelace.loveessential.carriage.Carriage value) {
+    this.carriage = value;
+  }
+
   public void tab(dev.lovelace.loveessential.tab.TabModule tab) {
     this.tabCommands =
         new dev.lovelace.loveessential.tab.TabCommands(
@@ -179,6 +185,11 @@ public final class Commands implements CommandExecutor, TabCompleter {
           case "bypass", "обход" -> {
             if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.player-only");
             lang.send(p, Bypass.toggle(p) ? "bypass.on" : "bypass.off");
+          }
+          case "ticket", "билет" -> ticket(sender, slice(args, 1));
+          case "carriage", "возничий" -> {
+            if (carriage == null || !plugin.module("carriage")) throw new IllegalArgumentException("errors.module-disabled");
+            carriage.command(sender, slice(args, 1));
           }
           case "module", "модуль" -> {
             admin(sender);
@@ -1147,6 +1158,34 @@ public final class Commands implements CommandExecutor, TabCompleter {
     return p;
   }
 
+  /** {@code /lea ticket give [player] [amount]}: hands out traveler's tickets (administrators only). */
+  private void ticket(CommandSender sender, String[] args) {
+    admin(sender);
+    if (args.length < 1 || !args[0].equalsIgnoreCase("give")) {
+      lang.send(sender, "waystones.ticket-usage");
+      return;
+    }
+    // Online players only: an offline lookup by name may block the main thread on a Mojang request.
+    Player target =
+        args.length > 1 ? Bukkit.getPlayerExact(args[1]) : sender instanceof Player self ? self : null;
+    if (target == null) throw new IllegalArgumentException("errors.not-found");
+    int amount = 1;
+    if (args.length > 2) {
+      try {
+        amount = Integer.parseInt(args[2]);
+      } catch (NumberFormatException bad) {
+        throw new IllegalArgumentException("errors.input");
+      }
+      if (amount < 1 || amount > 64) throw new IllegalArgumentException("errors.input");
+    }
+    var tickets = gameplay.waystones().ticket();
+    var item = tickets.create(amount);
+    var leftover = target.getInventory().addItem(item);
+    leftover.values().forEach(rest -> target.getWorld().dropItemNaturally(target.getLocation(), rest));
+    lang.send(sender, "waystones.ticket-given", Map.of("player", target.getName(), "amount", "" + amount));
+    if (sender != target) lang.send(target, "waystones.ticket-received");
+  }
+
   private static void admin(CommandSender s) {
     if (!s.hasPermission("loveessential.admin"))
       throw new IllegalArgumentException("errors.permission");
@@ -1202,6 +1241,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
                             p, CommandSuggestions.resolve(plugin, args[0]), slice(args, 1))
                         : new CommandSuggestions(plugin, npcs, gameplay, love, messages, profiles)
                             .revive(revive)
+                            .carriage(carriage)
                             .complete(sender, cmd.getName(), args);
     String prefix = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
     return candidates.stream()

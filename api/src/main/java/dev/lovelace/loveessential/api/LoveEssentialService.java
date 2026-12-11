@@ -61,6 +61,15 @@ public interface LoveEssentialService {
 
   Registration registerInteraction(String namespacedId, int priority, InteractionProvider provider);
 
+  /**
+   * A new traveler's ticket (waystone trips without price, warm-up or cooldown while it is in the inventory), or empty while the
+   * waystone module is not running. Main thread only: it reads the live ItemsAdder registry. A default method, so older
+   * implementations keep compiling.
+   */
+  default Optional<org.bukkit.inventory.ItemStack> travelerTicket() {
+    return Optional.empty();
+  }
+
   CompletableFuture<Optional<String>> profile(UUID player, String namespacedKey);
 
   CompletableFuture<Void> profile(UUID player, String namespacedKey, String value);
