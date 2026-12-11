@@ -21,10 +21,11 @@ max-routes: 100
 click-delay-ms: 600
 shop:
   # 2026-12-10: цены записаны как в остальных конфигах Love* (15i, 1g 50c); число без буквы — медные единицы.
+  # 2026-12-11: цены назначил владелец: билет 1g, свиток игрока 12i, свиток координат 8i.
   # Билет постоянный (не сгорает), поэтому дороже свитков; свитки — одноразовые.
-  ticket-price: 20i
-  teleport-scroll-price: 6i
-  coordinate-scroll-price: 12i
+  ticket-price: 1g
+  teleport-scroll-price: 12i
+  coordinate-scroll-price: 8i
 messages:
   carriage:
     tab-routes: <gold>Маршруты
