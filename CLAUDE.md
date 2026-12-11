@@ -48,9 +48,9 @@
 - **Затемнение при переходе столба — эффект «Слепота»** (`teleport-fade`), снимается только при неудачном переходе; при успехе длится до конца срока.
 - Ветка по умолчанию — `main`.
 - **Bypass виден другим плагинам только через `BypassService` (LoveCore, 2026-12-10).** `Bypass` реализует сервис, остальные плагины зовут
-  `LoveCore.bypassing(player)` (нет сервиса — `false`, ограничение остаётся). Зависимость `lovecore-api` в `pom.xml` указывает на jitpack-ветку
-  `main-SNAPSHOT`: пока LoveCore с `BypassService` не влит в `main`, локально ставить так:
-  `mvn install:install-file -Dfile=lovecore-api-1.0.0.jar -DgroupId=com.github.mvr347.LoveCore -DartifactId=lovecore-api -Dversion=main-SNAPSHOT`.
+  `LoveCore.bypassing(player)` (нет сервиса — `false`, ограничение остаётся). Зависимость `lovecore-api` в `pom.xml` закреплена хешем jitpack `57e8bc0480` (слияние LoveCore#56, 2026-12-11).
+  **Грабля:** `main-SNAPSHOT` на jitpack после слияния остался на старой сборке (`main-93f2ab185d-1`, без `BypassService`) и CI падал на `cannot find symbol bypassing`; закрепление хешем это лечит.
+  Обновляя LoveCore, менять хеш во всех соседних `pom.xml`.
   **Грабля:** запись выше про «RTP покрыт» была неверной — `rtp.cost` и цена воскрешения (`Revive#free`) bypass не проверяли, снимался только кулдаун.
   Заявленное покрытие сверять с кодом (`grep Bypass.active` по месту, где зовут `charge`), а не по описанию.
 - **Билет путника (2026-12-10)**: предмет с PDC-ключом `traveler_ticket` в инвентаре = bypass ТОЛЬКО для столбов (цена 0, без прогрева и перерыва, право маршрута не нужно,
