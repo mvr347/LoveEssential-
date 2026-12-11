@@ -1,0 +1,1674 @@
+package dev.lovelace.loveessential.calamity.event;
+
+import com.google.gson.Gson;
+import dev.lovelace.loveessential.LoveEssentialPlugin;
+import dev.lovelace.loveessential.MainThread;
+import dev.lovelace.loveessential.api.*;
+import dev.lovelace.loveessential.api.HologramService.*;
+import dev.lovelace.loveessential.calamity.CalamityRules;
+import dev.lovelace.loveessential.calamity.CalamitySettings;
+import dev.lovelace.loveessential.calamity.event.EventRules.*;
+import dev.lovelace.loveessential.calamity.event.EventState.*;
+import dev.lovelace.loveessential.integration.LoveBridge;
+import dev.lovelace.loveessential.lang.Lang;
+import dev.lovelace.loveessential.storage.SqliteStore;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.block.TileState;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.*;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.*;
+import org.bukkit.event.entity.*;
+import org.bukkit.event.player.*;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitTask;
+
+/**
+ * Meteorites and rifts: world events in a quiet and a loud flavour. All world access is on the main
+ * thread and bounded: one place of work per event (a crater of radius 3-5 or a crack of 5-7 blocks,
+ * plain setBlock, no FAWE), checks every 20-40 ticks, effects only for players within 35-50 blocks,
+ * and every event has a lifetime after which its blocks go back and its mobs are removed.
+ *
+ * <p>Nothing here is allowed to leave the world changed: each block's original is recorded before the
+ * change and saved before it is made ({@link BlockLedger}); on shutdown and on the next start the
+ * originals are restored. Chance and limit arithmetic is in {@link EventRules}.
+ */
+public final class WorldEvents implements Listener, AutoCloseable {
+  private static final Gson GSON = new Gson();
+  private static final UUID STATE_ID = new UUID(0L, 0xCA1A0002L);
+  private static final String STATE_KEY = "calamity.events";
+  private static final String OBSERVATION_KEY = "calamity:astrologer-observation";
+  private static final String ROLE_TAG = "tag.calamity-role";
+  private static final String HOLO_PREFIX = "calamity-rift-";
+
+  // ---------------------------------------------------------------- runtime model
+
+  /** One live event. */
+  abstract static class Ev {
+    final String id;
+    final Flavour flavour;
+    final World world;
+    final int x, y, z;
+    final BlockLedger ledger = new BlockLedger();
+    final Set<UUID> participants = new HashSet<>();
+    final Set<UUID> mobs = new HashSet<>();
+    final Set<String> paid = new HashSet<>();
+    final double offX, offZ;
+    long age;
+    /** The plan has been written to the store; nothing is placed before that. */
+    boolean armed;
+    boolean found;
+    long announceAt = -1;
+    boolean announced;
+
+    Ev(String id, Flavour flavour, World world, int x, int y, int z, Random random) {
+      this.id = id;
+      this.flavour = flavour;
+      this.world = world;
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      this.offX = random.nextDouble() * 100 - 50;
+      this.offZ = random.nextDouble() * 100 - 50;
+    }
+
+    abstract String kind();
+
+    abstract String stageName();
+
+    Location center() {
+      return new Location(world, x + 0.5, y + 1, z + 0.5);
+    }
+  }
+
+  static final class Meteor extends Ev {
+    MeteorStage stage = MeteorStage.INCOMING;
+    long warnMs, fallMs, lifetimeMs;
+    long cooledAge = -1, endAge = -1;
+    int coreX, coreY, coreZ;
+    boolean impacted, lootGiven, raidPlanned, raidStarted, raidDone;
+    long raidAt, raidEndAge;
+    int raidRemaining;
+    int fires;
+    BukkitTask fall;
+
+    Meteor(String id, Flavour f, World w, int x, int y, int z, Random r) {
+      super(id, f, w, x, y, z, r);
+    }
+
+    @Override
+    String kind() {
+      return "meteor";
+    }
+
+    @Override
+    String stageName() {
+      return stage.name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  static final class Rift extends Ev {
+    RiftStage stage = RiftStage.INCOMING;
+    long warnMs, lifetimeMs, wavesMs, closingMs, lingerMs;
+    long sealedAge = -1;
+    boolean axisX;
+    final List<int[]> cells = new ArrayList<>();
+    EventRules.SealMeter seal;
+    long nextWaveAge, nextDegradeAge, nextGroanAge;
+    boolean finalWave;
+    int degraded;
+    CompletableFuture<?> holo = CompletableFuture.completedFuture(null);
+
+    Rift(String id, Flavour f, World w, int x, int y, int z, Random r) {
+      super(id, f, w, x, y, z, r);
+    }
+
+    @Override
+    String kind() {
+      return "rift";
+    }
+
+    @Override
+    String stageName() {
+      return stage.name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  private record Chain(String kind, Location near, long dueAt, Flavour flavour) {}
+
+  // ---------------------------------------------------------------- fields
+
+  private final LoveEssentialPlugin plugin;
+  private final MainThread main;
+  private final SqliteStore store;
+  private final Lang lang;
+  private final LoveBridge love;
+  private final Supplier<CalamitySettings> settings;
+  private final NamespacedKey tagKey;
+  private final Random random = new Random();
+  private final List<Meteor> meteors = new ArrayList<>();
+  private final List<Rift> rifts = new ArrayList<>();
+  private final List<Chain> chains = new ArrayList<>();
+  private final Map<UUID, Long> observed = new HashMap<>();
+  private final Set<UUID> afk = new HashSet<>();
+  private final Set<UUID> vanished = new HashSet<>();
+  private final Map<UUID, Long> warnedAt = new HashMap<>();
+  private final List<Snap> orphans = new ArrayList<>();
+  private LongSupplier clock = System::currentTimeMillis;
+  private LoveEssentialService.Registration interaction;
+  private BukkitTask task;
+  private boolean closed;
+  private boolean loaded;
+  private boolean swept;
+  private long lastRun;
+  private long lastSpawnCheck;
+  private int sequence;
+
+  public WorldEvents(
+      LoveEssentialPlugin plugin,
+      MainThread main,
+      SqliteStore store,
+      Lang lang,
+      LoveBridge love,
+      Supplier<CalamitySettings> settings) {
+    this.plugin = plugin;
+    this.main = main;
+    this.store = store;
+    this.lang = lang;
+    this.love = love;
+    this.settings = settings;
+    this.tagKey = new NamespacedKey(plugin, "calamity_event");
+  }
+
+  private EventSettings cfg() {
+    return settings.get().events;
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+
+  public void start() {
+    Bukkit.getPluginManager().registerEvents(this, plugin);
+    store
+        .profile(STATE_ID, STATE_KEY)
+        .whenComplete(
+            (value, error) ->
+                main.execute(
+                    () -> {
+                      if (closed) return;
+                      if (error != null)
+                        plugin.getLogger().warning("calamity events: state not loaded: " + error);
+                      else value.ifPresent(this::recover);
+                      sweepTagged();
+                      loaded = true;
+                    }));
+    var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
+    if (api != null)
+      interaction = api.registerInteraction("calamity:astrologer", 100, this::astrologerClick);
+    Bukkit.getOnlinePlayers().forEach(this::loadObservation);
+    task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 40, cfg().checkTicks);
+  }
+
+  /** After a crash or restart nothing resumes: every recorded original goes back and the record is cleared. */
+  private void recover(String json) {
+    try {
+      var read = GSON.fromJson(json, Saved.class);
+      if (read == null) return;
+      read.repair();
+      for (Rec rec : read.events) {
+        orphans.addAll(BlockLedger.restore(rec.blocks));
+        // The hologram of a crashed rift is swept by id prefix once holograms have loaded.
+      }
+      var pending = BlockLedger.restore(read.orphans);
+      orphans.addAll(pending);
+      persist();
+    } catch (RuntimeException e) {
+      plugin.getLogger().warning("calamity events: stored state is unreadable: " + e);
+    }
+  }
+
+  @Override
+  public void close() {
+    closed = true;
+    if (task != null) task.cancel();
+    if (interaction != null) interaction.close();
+    for (var ev : all()) finish(ev, false);
+    sweepTagged();
+    org.bukkit.event.HandlerList.unregisterAll(this);
+    if (loaded) {
+      try {
+        store.profile(STATE_ID, STATE_KEY, GSON.toJson(snapshot())).get(2, TimeUnit.SECONDS);
+      } catch (Exception e) {
+        plugin.getLogger().warning("calamity events: state not saved on shutdown: " + e);
+      }
+    }
+  }
+
+  void clock(LongSupplier c) {
+    this.clock = c;
+  }
+
+  private List<Ev> all() {
+    var out = new ArrayList<Ev>(meteors);
+    out.addAll(rifts);
+    return out;
+  }
+
+  private Saved snapshot() {
+    var saved = new Saved();
+    for (Ev ev : all()) {
+      var rec = new Rec();
+      rec.id = ev.id;
+      rec.kind = ev.kind();
+      rec.world = ev.world.getName();
+      rec.blocks = new ArrayList<>(ev.ledger.snaps());
+      if (ev instanceof Rift) rec.hologram = HOLO_PREFIX + ev.id;
+      saved.events.add(rec);
+    }
+    saved.orphans = new ArrayList<>(orphans);
+    return saved;
+  }
+
+  /** Writes the record now; the returned future completes when it is stored. */
+  private CompletableFuture<Void> persist() {
+    if (closed) return CompletableFuture.completedFuture(null);
+    return store.profile(STATE_ID, STATE_KEY, GSON.toJson(snapshot()));
+  }
+
+  /** Saves the plan without placing anything; {@code after} runs once it is stored. An event whose plan cannot be saved is dropped. */
+  private void persistThen(Ev ev, Runnable after) {
+    persist()
+        .whenComplete(
+            (v, error) ->
+                main.execute(
+                    () -> {
+                      if (closed || !all().contains(ev)) return;
+                      if (error != null) {
+                        plugin.getLogger().warning("calamity events: plan not saved, event dropped: " + error);
+                        finish(ev, true);
+                        return;
+                      }
+                      after.run();
+                    }));
+  }
+
+  /** Saves the plan, then places the planned blocks and runs {@code after}; an event whose plan cannot be saved is dropped untouched. */
+  private void commit(Ev ev, Runnable after) {
+    persist()
+        .whenComplete(
+            (v, error) ->
+                main.execute(
+                    () -> {
+                      if (closed || !all().contains(ev)) {
+                        ev.ledger.discardPlanned();
+                        return;
+                      }
+                      if (error != null) {
+                        plugin.getLogger().warning("calamity events: plan not saved, event dropped: " + error);
+                        ev.ledger.discardPlanned();
+                        finish(ev, true);
+                        return;
+                      }
+                      ev.ledger.applyPlanned();
+                      after.run();
+                    }));
+  }
+
+  // ---------------------------------------------------------------- players
+
+  private List<Player> active() {
+    var out = new ArrayList<Player>();
+    for (Player p : Bukkit.getOnlinePlayers())
+      if (p.getGameMode() != GameMode.SPECTATOR
+          && !vanished.contains(p.getUniqueId())
+          && !afk.contains(p.getUniqueId())
+          && settings.get().worldAllowed(p.getWorld().getName())) out.add(p);
+    return out;
+  }
+
+  private List<Player> near(World w, double x, double z, double radius) {
+    var out = new ArrayList<Player>();
+    double r2 = radius * radius;
+    for (Player p : w.getPlayers()) {
+      double dx = p.getLocation().getX() - x, dz = p.getLocation().getZ() - z;
+      if (dx * dx + dz * dz <= r2 && !vanished.contains(p.getUniqueId())) out.add(p);
+    }
+    return out;
+  }
+
+  private boolean warned(Player p) {
+    return EventRules.observationValid(
+        observed.getOrDefault(p.getUniqueId(), 0L),
+        clock.getAsLong(),
+        cfg().d("astrologer.valid-hours", 6));
+  }
+
+  private boolean playerNear(Ev ev, double radius) {
+    return !near(ev.world, ev.x, ev.z, radius).isEmpty();
+  }
+
+  // ---------------------------------------------------------------- main timer
+
+  private void run() {
+    if (closed || !plugin.ready() || !loaded) return;
+    if (!plugin.module("calamities") || !cfg().enabled) {
+      if (!all().isEmpty()) all().forEach(ev -> finish(ev, true));
+      return;
+    }
+    try {
+      long now = clock.getAsLong();
+      long dt = lastRun == 0 ? 0 : Math.clamp(now - lastRun, 0, 5000);
+      lastRun = now;
+      var players = active();
+      if (players.isEmpty()) return; // Time does not pass for events nobody can see.
+      if (!swept) sweepHolograms();
+      if (now - lastSpawnCheck >= cfg().i("spawn-check-seconds", 60) * 1000L) {
+        lastSpawnCheck = now;
+        spawnCheck(players);
+      }
+      for (var ev : all()) {
+        if (!all().contains(ev)) continue;
+        if (ev instanceof Meteor m) advance(m, dt, players);
+        else if (ev instanceof Rift r) advance(r, dt, players);
+        if (all().contains(ev)) found(ev, players);
+      }
+      chains.removeIf(c -> now >= c.dueAt && startChain(c, players));
+    } catch (RuntimeException e) {
+      plugin.getLogger().warning("calamity events: check failed: " + e);
+    }
+  }
+
+  private void spawnCheck(List<Player> players) {
+    var e = cfg();
+    long checkMs = e.i("spawn-check-seconds", 60) * 1000L;
+    for (String kind : List.of("meteor", "rift")) {
+      for (boolean loud : List.of(true, false)) {
+        if (!EventRules.canStart(count(kind), kind.equals("meteor") ? e.maxMeteors : e.maxRifts)) continue;
+        double rate = e.rate(kind, loud);
+        if (loud) rate *= EventRules.loudRateScale(players.size(), e.minOnlineLoud);
+        if (!CalamityRules.roll(EventRules.chancePerCheck(rate, checkMs), random)) continue;
+        create(kind, loud ? Flavour.LOUD : Flavour.QUIET, null, players, false);
+      }
+    }
+  }
+
+  private int count(String kind) {
+    return kind.equals("meteor") ? meteors.size() : rifts.size();
+  }
+
+  private boolean startChain(Chain c, List<Player> players) {
+    var e = cfg();
+    if (!EventRules.canStart(count(c.kind), c.kind.equals("meteor") ? e.maxMeteors : e.maxRifts)) return true;
+    if (c.near.getWorld() == null || !settings.get().worldAllowed(c.near.getWorld().getName())) return true;
+    create(c.kind, c.flavour, c.near, players, false);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- creating events
+
+  /** Result of an attempt to start an event: the event, or the lang key of why not. */
+  public record Started(String id, String problem) {}
+
+  private String nextId() {
+    return Integer.toString(++sequence, 36) + Integer.toString(random.nextInt(1296), 36);
+  }
+
+  private Ev create(String kind, Flavour flavour, Location anchor, List<Player> players, boolean now) {
+    var e = cfg();
+    for (int attempt = 0; attempt < 6; attempt++) {
+      Location spot = pickSpot(flavour, anchor, players);
+      if (spot == null) continue;
+      Ev ev =
+          kind.equals("meteor")
+              ? planMeteor(spot.getWorld(), spot.getBlockX(), spot.getBlockZ(), flavour, now)
+              : planRift(spot.getWorld(), spot.getBlockX(), spot.getBlockZ(), flavour, now);
+      if (ev == null) continue;
+      if (ev instanceof Meteor m) meteors.add(m);
+      else rifts.add((Rift) ev);
+      persistThen(ev, () -> ev.armed = true);
+      if (ev instanceof Meteor m) enterMeteor(m, MeteorStage.INCOMING);
+      else enterRift((Rift) ev, RiftStage.INCOMING);
+      return ev;
+    }
+    return null;
+  }
+
+  private Location pickSpot(Flavour flavour, Location anchor, List<Player> players) {
+    var e = cfg();
+    double min = e.d("site.min-distance", 60), max = e.d("site.max-distance", 110);
+    if (anchor != null) {
+      double angle = random.nextDouble() * Math.PI * 2, d = 28 + random.nextDouble() * 20;
+      return new Location(
+          anchor.getWorld(), anchor.getX() + Math.cos(angle) * d, 64, anchor.getZ() + Math.sin(angle) * d);
+    }
+    if (players.isEmpty()) return null;
+    if (flavour == Flavour.LOUD) {
+      var p = players.get(random.nextInt(players.size()));
+      double angle = random.nextDouble() * Math.PI * 2, d = min + random.nextDouble() * (max - min);
+      var at = p.getLocation();
+      return new Location(p.getWorld(), at.getX() + Math.cos(angle) * d, 64, at.getZ() + Math.sin(angle) * d);
+    }
+    // Quiet: any chunk that is already loaded, so nothing is ever generated or loaded for it.
+    var p = players.get(random.nextInt(players.size()));
+    var chunks = p.getWorld().getLoadedChunks();
+    if (chunks.length == 0) return null;
+    var chunk = chunks[random.nextInt(chunks.length)];
+    return new Location(p.getWorld(), chunk.getX() * 16 + 4 + random.nextInt(8), 64, chunk.getZ() * 16 + 4 + random.nextInt(8));
+  }
+
+  private boolean chunksLoaded(World w, int minX, int minZ, int maxX, int maxZ) {
+    for (int cx = minX >> 4; cx <= maxX >> 4; cx++)
+      for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) if (!w.isChunkLoaded(cx, cz)) return false;
+    return true;
+  }
+
+  private boolean claimedBox(World w, int minX, int minZ, int maxX, int maxZ) {
+    int midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
+    int[][] points = {
+      {minX, minZ}, {maxX, minZ}, {minX, maxZ}, {maxX, maxZ}, {midX, midZ}, {midX, minZ}, {midX, maxZ}, {minX, midZ}, {maxX, midZ}
+    };
+    for (int[] pt : points) {
+      int y = w.getHighestBlockYAt(pt[0], pt[1]);
+      if (love.claimed(new Location(w, pt[0], y, pt[1]))) return true;
+    }
+    return false;
+  }
+
+  /** Whether the place is free: clear of players, other events and claims. */
+  private boolean freeSite(World w, int cx, int cz, int area) {
+    var e = cfg();
+    if (!settings.get().worldAllowed(w.getName())) return false;
+    if (!chunksLoaded(w, cx - area, cz - area, cx + area, cz + area)) return false;
+    if (!near(w, cx, cz, e.d("site.player-clearance", 20)).isEmpty()) return false;
+    double gap = e.d("site.event-gap", 80);
+    for (Ev other : all())
+      if (other.world.equals(w) && Math.hypot(other.x - cx, other.z - cz) < gap) return false;
+    return !claimedBox(w, cx - area, cz - area, cx + area, cz + area);
+  }
+
+  private static int top(World w, int x, int z) {
+    return w.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES);
+  }
+
+  private static boolean ground(Block b) {
+    var m = b.getType();
+    return m.isSolid() && !b.isLiquid() && !Tag.LOGS.isTagged(m) && !Tag.LEAVES.isTagged(m)
+        && !(b.getState(false) instanceof TileState);
+  }
+
+  private static boolean removable(Block b) {
+    return !b.isLiquid() && b.getType().getHardness() >= 0 && !(b.getState(false) instanceof TileState);
+  }
+
+  /** Clears a plant that stands on the ground; false when something else (liquid, a block) is in the way. */
+  private static boolean clearAbove(Block above, BlockLedger ledger) {
+    var m = above.getType();
+    if (m.isAir()) return true;
+    if (above.isLiquid() || !above.isPassable() || above.getState(false) instanceof TileState) return false;
+    ledger.plan(above, Material.AIR.createBlockData());
+    return true;
+  }
+
+  private Meteor planMeteor(World w, int cx, int cz, Flavour flavour, boolean now) {
+    var e = cfg();
+    int r = EventRules.craterRadius(e.i("meteor.crater-radius", 4));
+    int fire = Math.clamp(e.i("meteor.ignite-radius", 3), 1, EventRules.DEGRADE_MAX);
+    if (!freeSite(w, cx, cz, r + fire + 1)) return null;
+    int topC = top(w, cx, cz);
+    var m = new Meteor(nextId(), flavour, w, cx, topC, cz, random);
+    int maxDepth = (int) Math.ceil(r * 0.6);
+    for (int dx = -r; dx <= r; dx++)
+      for (int dz = -r; dz <= r; dz++) {
+        double d = Math.hypot(dx, dz);
+        if (d > r + 0.3) continue;
+        int x = cx + dx, z = cz + dz, t = top(w, x, z);
+        if (!ground(w.getBlockAt(x, t, z))) return null;
+        int depth = Math.max(1, (int) Math.round(maxDepth * (1 - Math.pow(Math.min(1, d / r), 2))));
+        for (int k = 0; k < depth; k++) {
+          var b = w.getBlockAt(x, t - k, z);
+          if (!removable(b)) return null;
+          m.ledger.plan(b, Material.AIR.createBlockData());
+        }
+        if (!clearAbove(w.getBlockAt(x, t + 1, z), m.ledger)) return null;
+      }
+    m.coreX = cx;
+    m.coreY = topC - maxDepth;
+    m.coreZ = cz;
+    var core = w.getBlockAt(m.coreX, m.coreY, m.coreZ);
+    if (!removable(core)) return null;
+    var hot = Material.matchMaterial(e.s("meteor.hot-material", "MAGMA_BLOCK"));
+    m.ledger.plan(core, (hot != null && hot.isBlock() ? hot : Material.MAGMA_BLOCK).createBlockData());
+    boolean loud = flavour == Flavour.LOUD;
+    m.warnMs = loud && !now ? e.i("meteor.warn-seconds", 75) * 1000L : 0;
+    m.fallMs = loud ? 4000 : 0;
+    m.lifetimeMs = m.warnMs + e.i("meteor.lifetime-minutes", 25) * 60_000L;
+    return m;
+  }
+
+  private Rift planRift(World w, int x0, int z0, Flavour flavour, boolean now) {
+    var e = cfg();
+    int lo = Math.clamp(e.i("rift.length-min", 5), EventRules.RIFT_LENGTH_MIN, EventRules.RIFT_LENGTH_MAX);
+    int hi = Math.clamp(e.i("rift.length-max", 7), lo, EventRules.RIFT_LENGTH_MAX);
+    int length = lo + random.nextInt(hi - lo + 1);
+    boolean axisX = random.nextBoolean();
+    int area = EventRules.degradeRadius(e.i("rift.degrade-radius", 3)) + length;
+    if (!freeSite(w, x0, z0, area)) return null;
+    var floor = floorData(e);
+    int t0 = top(w, x0, z0);
+    var r = new Rift(nextId(), flavour, w, x0 + (axisX ? length / 2 : 0), t0, z0 + (axisX ? 0 : length / 2), random);
+    r.axisX = axisX;
+    for (int i = 0; i < length; i++) {
+      int x = x0 + (axisX ? i : 0), z = z0 + (axisX ? 0 : i), t = top(w, x, z);
+      if (Math.abs(t - t0) > 2 || !ground(w.getBlockAt(x, t, z))) return null;
+      var below = w.getBlockAt(x, t - 1, z);
+      if (!removable(below) || below.getType().isAir()) return null;
+      r.ledger.plan(w.getBlockAt(x, t, z), Material.AIR.createBlockData());
+      r.ledger.plan(below, floor);
+      if (!clearAbove(w.getBlockAt(x, t + 1, z), r.ledger)) return null;
+      r.cells.add(new int[] {x, t, z});
+    }
+    boolean loud = flavour == Flavour.LOUD;
+    r.warnMs = loud && !now ? e.i("rift.warn-seconds", 60) * 1000L : 0;
+    r.lifetimeMs = minutes(e, "rift.lifetime-minutes", 8, 12);
+    r.wavesMs = Math.min(r.lifetimeMs, minutes(e, "rift.waves-minutes", 5, 10));
+    r.closingMs = 20_000;
+    r.lingerMs = e.i("rift.sealed-linger-seconds", 60) * 1000L;
+    r.seal = new EventRules.SealMeter(EventRules.sealMillis(e.i("rift.seal-seconds", 12)));
+    return r;
+  }
+
+  private long minutes(EventSettings e, String path, int lo, int hi) {
+    double min = e.d(path + "-min", lo), max = Math.max(min, e.d(path + "-max", hi));
+    return Math.round((min + random.nextDouble() * (max - min)) * 60_000);
+  }
+
+  private org.bukkit.block.data.BlockData floorData(EventSettings e) {
+    var m = Material.matchMaterial(e.s("rift.floor-material", "BLACKSTONE"));
+    return (m != null && m.isBlock() ? m : Material.BLACKSTONE).createBlockData();
+  }
+
+  // ---------------------------------------------------------------- effects (near players only)
+
+  private void particles(Location at, Particle type, int count, double spread, double speed) {
+    for (Player p : near(at.getWorld(), at.getX(), at.getZ(), cfg().fxRadius))
+      p.spawnParticle(type, at, count, spread, spread, spread, speed);
+  }
+
+  private void sound(Location at, Sound sound, float volume, float pitch) {
+    for (Player p : near(at.getWorld(), at.getX(), at.getZ(), cfg().fxRadius)) p.playSound(at, sound, volume, pitch);
+  }
+
+  private Map<String, String> where(Ev ev) {
+    int grid = cfg().i("astrologer.hint-grid", 100);
+    return Map.of(
+        "x", Integer.toString(EventRules.approximate(ev.x, grid, ev.offX)),
+        "z", Integer.toString(EventRules.approximate(ev.z, grid, ev.offZ)),
+        "world", ev.world.getName());
+  }
+
+  private Map<String, String> where(Ev ev, String key, String value) {
+    var map = new HashMap<>(where(ev));
+    map.put(key, value);
+    return map;
+  }
+
+  /** Players who helped the astrologer recently, plus anybody close, hear of a loud event. */
+  private void announceLoud(Ev ev, String key) {
+    var told = new HashSet<UUID>();
+    double radius = cfg().d("announce-radius", 150);
+    for (Player p : active())
+      if (warned(p) || p.getWorld().equals(ev.world) && near(ev.world, ev.x, ev.z, radius).contains(p))
+        if (told.add(p.getUniqueId())) lang.send(p, key, where(ev));
+  }
+
+  private void announceWarned(Ev ev, String key, long millis) {
+    for (Player p : active())
+      if (warned(p)) lang.send(p, key, where(ev, "time", Long.toString(Math.max(1, millis / 1000))));
+  }
+
+  private void announceQuiet(Ev ev) {
+    String key = ev instanceof Meteor ? "calamity.meteor-quiet-found" : "calamity.rift-quiet-found";
+    for (Player p : active()) lang.send(p, key, where(ev));
+  }
+
+  /** A quiet event stays secret until a player walks up to it; the server hears 1-2 minutes later. */
+  private void found(Ev ev, List<Player> players) {
+    if (ev.flavour != Flavour.QUIET || ev.announced) return;
+    boolean placed =
+        ev instanceof Meteor m ? m.impacted : ((Rift) ev).stage != RiftStage.INCOMING;
+    if (!placed) return;
+    if (!ev.found) {
+      if (near(ev.world, ev.x, ev.z, cfg().d("discover-radius", 24)).isEmpty()) return;
+      ev.found = true;
+      ev.announceAt =
+          ev.age
+              + EventRules.announceDelayMillis(
+                  cfg().i("quiet-announce-min-seconds", 60), cfg().i("quiet-announce-max-seconds", 120), random);
+    } else if (ev.age >= ev.announceAt) {
+      ev.announced = true;
+      announceQuiet(ev);
+    }
+  }
+
+  // ---------------------------------------------------------------- meteorite
+
+  private void advance(Meteor m, long dt, List<Player> players) {
+    m.age += dt;
+    var next = EventRules.meteorStage(m.age, m.warnMs, m.fallMs, m.lifetimeMs, m.cooledAge, m.endAge);
+    if (next == MeteorStage.ENDING) {
+      finish(m, true);
+      return;
+    }
+    if (!m.armed) next = MeteorStage.INCOMING; // Nothing falls until the plan is stored.
+    while (m.stage.ordinal() < next.ordinal()) {
+      m.stage = MeteorStage.values()[m.stage.ordinal() + 1];
+      enterMeteor(m, m.stage);
+    }
+    if (!m.impacted) return;
+    if (m.stage == MeteorStage.HOT) {
+      heat(m);
+      Block core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
+      if (m.cooledAge < 0 && wet(core)) extinguish(m);
+    } else if (m.stage == MeteorStage.COOLED && !m.lootGiven) {
+      Block core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
+      if (core.getType().isAir()) lootMeteor(m, null, core.getLocation()); // broken without a break event (custom block)
+    }
+    raid(m, players);
+  }
+
+  private void enterMeteor(Meteor m, MeteorStage stage) {
+    switch (stage) {
+      case INCOMING -> {
+        if (m.warnMs > 0) announceWarned(m, "calamity.meteor-warn", m.warnMs);
+      }
+      case FALLING -> {
+        if (m.fallMs > 0) animateFall(m);
+      }
+      case HOT -> impact(m);
+      case COOLED -> {
+        for (UUID id : m.participants) {
+          var p = Bukkit.getPlayer(id);
+          if (p != null) lang.send(p, "calamity.meteor-cooled");
+        }
+        var e = cfg();
+        if (EventRules.chain(e.d("chain.rift-after-meteor", 0.12), rifts.size(), e.maxRifts, random))
+          chains.add(new Chain("rift", m.center(), clock.getAsLong() + 20_000 + random.nextInt(40_000), m.flavour));
+      }
+      default -> {}
+    }
+  }
+
+  private void animateFall(Meteor m) {
+    final Location target = m.center();
+    final double sx = (random.nextDouble() - 0.5) * 50, sz = (random.nextDouble() - 0.5) * 50;
+    final int steps = Math.max(1, (int) (m.fallMs / 100));
+    m.fall =
+        new org.bukkit.scheduler.BukkitRunnable() {
+          int i;
+
+          @Override
+          public void run() {
+            if (closed || !meteors.contains(m) || ++i > steps) {
+              cancel();
+              return;
+            }
+            double t = i / (double) steps;
+            var at = target.clone().add(sx * (1 - t), 70 * (1 - t), sz * (1 - t));
+            particles(at, Particle.FLAME, 14, 0.5, 0.02);
+            particles(at, Particle.LARGE_SMOKE, 8, 0.6, 0.01);
+            particles(at, Particle.LAVA, 2, 0.4, 0);
+            if (i == 1 && m.flavour == Flavour.LOUD) sound(target, Sound.ENTITY_BLAZE_SHOOT, 3f, 0.5f);
+          }
+        }.runTaskTimer(plugin, 0, 2);
+  }
+
+  private void impact(Meteor m) {
+    m.ledger.applyPlanned();
+    m.impacted = true;
+    var e = cfg();
+    var core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
+    String custom = e.s("meteor.hot-itemsadder-id", "");
+    if (!custom.isBlank() && CustomBlocks.place(custom, core.getLocation())) m.ledger.markCustom(core);
+    var at = m.center();
+    particles(at, Particle.EXPLOSION_EMITTER, 1, 0, 0);
+    particles(at, Particle.LAVA, 30, 2, 0);
+    particles(at, Particle.LARGE_SMOKE, 40, 2.5, 0.05);
+    if (m.flavour == Flavour.LOUD) sound(at, Sound.ENTITY_GENERIC_EXPLODE, 4f, 0.6f);
+    boolean loud = m.flavour == Flavour.LOUD;
+    m.raidPlanned = CalamityRules.roll(e.d(loud ? "meteor.raid-chance-loud" : "meteor.raid-chance-quiet", loud ? 1 : 0.5), random);
+    m.raidAt = m.age + e.i("meteor.raid-delay-seconds", 300) * 1000L;
+    m.raidEndAge = m.raidAt + e.i("meteor.raid-duration-seconds", 240) * 1000L;
+    if (loud) announceLoud(m, "calamity.meteor-impact");
+  }
+
+  private static boolean wet(Block core) {
+    for (var face : List.of(org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.DOWN, org.bukkit.block.BlockFace.NORTH,
+        org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST))
+      if (core.getRelative(face).getType() == Material.WATER) return true;
+    return false;
+  }
+
+  /** The hot core burns people close to it and now and then sets fire to something flammable on the crater rim. */
+  private void heat(Meteor m) {
+    if (m.cooledAge >= 0) return;
+    var e = cfg();
+    var core = new Location(m.world, m.coreX + 0.5, m.coreY + 1, m.coreZ + 0.5);
+    double radius = e.d("meteor.heat-radius", 5);
+    for (Player p : near(m.world, core.getX(), core.getZ(), radius)) {
+      if (Math.abs(p.getLocation().getY() - core.getY()) > 4) continue;
+      if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) continue;
+      if (p.hasPotionEffect(PotionEffectType.FIRE_RESISTANCE)) continue;
+      p.setFireTicks(Math.max(p.getFireTicks(), 80));
+      double damage = e.d("meteor.heat-damage", 1);
+      if (damage > 0) p.damage(damage);
+    }
+    particles(core, Particle.SMOKE, 6, 0.5, 0.02);
+    if (random.nextInt(4) == 0) particles(core, Particle.FLAME, 5, 0.4, 0.02);
+    if (m.fires < 3 && CalamityRules.roll(e.d("meteor.ignite-chance", 0.06), random)) ignite(m);
+  }
+
+  private void ignite(Meteor m) {
+    int radius = Math.clamp(cfg().i("meteor.ignite-radius", 3), 1, EventRules.DEGRADE_MAX);
+    int x = m.coreX + random.nextInt(radius * 2 + 1) - radius, z = m.coreZ + random.nextInt(radius * 2 + 1) - radius;
+    if (!m.world.isChunkLoaded(x >> 4, z >> 4)) return;
+    int t = top(m.world, x, z);
+    var below = m.world.getBlockAt(x, t, z);
+    var spot = m.world.getBlockAt(x, t + 1, z);
+    if (!below.getType().isBurnable() || !spot.getType().isAir()) return;
+    if (love.claimed(spot.getLocation())) return;
+    m.fires++;
+    m.ledger.plan(spot, Material.FIRE.createBlockData());
+    commit(m, () -> {});
+  }
+
+  private void extinguish(Meteor m) {
+    m.cooledAge = m.age;
+    var core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
+    String custom = cfg().s("meteor.cooled-itemsadder-id", "");
+    var cooled = Material.matchMaterial(cfg().s("meteor.cooled-material", "OBSIDIAN"));
+    m.ledger.plan(core, (cooled != null && cooled.isBlock() ? cooled : Material.OBSIDIAN).createBlockData());
+    commit(
+        m,
+        () -> {
+          if (!custom.isBlank() && CustomBlocks.place(custom, core.getLocation())) m.ledger.markCustom(core);
+          var at = core.getLocation().add(0.5, 1, 0.5);
+          particles(at, Particle.CLOUD, 25, 0.8, 0.05);
+          sound(at, Sound.BLOCK_FIRE_EXTINGUISH, 2f, 0.8f);
+        });
+  }
+
+  /** Netherite scrap from the cooled core: the more distinct players took part, the likelier; quiet ones pay more. */
+  private void lootMeteor(Meteor m, Player breaker, Location at) {
+    if (m.lootGiven) return;
+    m.lootGiven = true;
+    var e = cfg();
+    boolean quiet = m.flavour == Flavour.QUIET;
+    double chance =
+        EventRules.scrapChance(
+            e.d("loot.meteor-base", 0.15),
+            e.d("loot.per-participant", 0.06),
+            e.d("loot.participant-cap", 0.5),
+            m.participants.size(),
+            EventRules.flavourLoot(m.flavour, e.d("loot.quiet-multiplier", 1.6)));
+    int rolls = Math.max(1, e.i(quiet ? "loot.meteor-rolls-quiet" : "loot.meteor-rolls-loud", quiet ? 2 : 1));
+    int scrap = 0;
+    for (int i = 0; i < rolls; i++) if (CalamityRules.roll(chance, random)) scrap++;
+    if (scrap > 0) m.world.dropItemNaturally(at.clone().add(0.5, 0.5, 0.5), new ItemStack(Material.NETHERITE_SCRAP, scrap));
+    if (breaker != null)
+      lang.send(breaker, scrap > 0 ? "calamity.meteor-loot" : "calamity.meteor-loot-none", Map.of("n", Integer.toString(scrap)));
+    long linger = e.i("meteor.loot-linger-seconds", 60) * 1000L;
+    m.endAge = Math.max(m.age + linger, m.raidPlanned && !m.raidDone ? m.raidEndAge : 0);
+  }
+
+  // ---------------------------------------------------------------- raid on the meteorite
+
+  private void raid(Meteor m, List<Player> players) {
+    if (!m.raidPlanned || m.raidDone) return;
+    var e = cfg();
+    if (!m.raidStarted) {
+      if (m.age < m.raidAt) return;
+      m.raidStarted = true;
+      m.raidRemaining =
+          EventRules.raiders(
+              e.i("meteor.raiders-min", 8),
+              e.i("meteor.raiders-max", 12),
+              m.participants.size(),
+              players.size(),
+              settings.get().i("online-full-strength", 8));
+      for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150))) lang.send(p, "calamity.meteor-raid");
+    }
+    if (m.age >= m.raidEndAge) {
+      m.raidDone = true;
+      removeMobs(m);
+      return;
+    }
+    prune(m);
+    if (m.raidRemaining <= 0 && m.mobs.isEmpty()) {
+      m.raidDone = true;
+      return;
+    }
+    if (!playerNear(m, 80)) return;
+    int n = Math.min(EventRules.topUp(m.mobs.size(), e.mobCap, m.raidRemaining), globalRoom());
+    for (int i = 0; i < n; i++) {
+      var at = spawnSpot(m.world, m.x, m.z, 6, 12);
+      if (at == null) continue;
+      if (spawnRaider(m, at)) m.raidRemaining--;
+    }
+  }
+
+  private boolean spawnRaider(Meteor m, Location at) {
+    var entity = m.world.spawnEntity(at, EntityType.PILLAGER, CreatureSpawnEvent.SpawnReason.CUSTOM);
+    if (!(entity instanceof Pillager pillager)) {
+      entity.remove();
+      return false;
+    }
+    tag(m, pillager);
+    pillager.setPatrolLeader(false);
+    pillager.setCanJoinRaid(false);
+    var gear = pillager.getEquipment();
+    gear.setHelmet(new ItemStack(random.nextBoolean() ? Material.IRON_HELMET : Material.CHAINMAIL_HELMET));
+    if (random.nextInt(3) == 0) gear.setChestplate(new ItemStack(Material.CHAINMAIL_CHESTPLATE));
+    noDrops(pillager);
+    if (random.nextInt(4) == 0)
+      pillager.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, PotionEffect.INFINITE_DURATION, 0, false, false));
+    if (random.nextInt(4) == 0)
+      pillager.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 0, false, false));
+    var target = nearestPlayer(at, 40);
+    if (target != null) pillager.setTarget(target);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- rift
+
+  private void advance(Rift r, long dt, List<Player> players) {
+    r.age += dt;
+    var next = EventRules.riftStage(r.age, r.warnMs, r.lifetimeMs, r.closingMs, r.sealedAge, r.lingerMs);
+    if (next == RiftStage.ENDING) {
+      finish(r, true);
+      return;
+    }
+    if (!r.armed && next != RiftStage.SEALED) next = RiftStage.INCOMING;
+    if (next != r.stage) {
+      r.stage = next;
+      enterRift(r, next);
+      if (!rifts.contains(r)) return;
+    }
+    if (r.stage != RiftStage.OPEN && r.stage != RiftStage.CLOSING) return;
+    var e = cfg();
+    var cell = r.cells.get(random.nextInt(r.cells.size()));
+    particles(new Location(r.world, cell[0] + 0.5, cell[1] + 1, cell[2] + 0.5), Particle.CAMPFIRE_COSY_SMOKE, 3, 0.2, 0.02);
+    if (r.age >= r.nextGroanAge) {
+      sound(r.center(), random.nextBoolean() ? Sound.ENTITY_WARDEN_NEARBY_CLOSE : Sound.BLOCK_DEEPSLATE_BREAK, 1.5f, 0.5f);
+      r.nextGroanAge = r.age + 20_000 + random.nextInt(30_000);
+    }
+    if (r.age - r.warnMs < r.wavesMs && r.age >= r.nextWaveAge) {
+      wave(r, false, players);
+      r.nextWaveAge = r.age + EventRules.waveDelayMillis(e.i("rift.wave-seconds-min", 20), e.i("rift.wave-seconds-max", 30), random);
+    }
+    degrade(r);
+    r.seal.advance(dt, wetCells(r) >= e.i("rift.seal-wet-cells", 2));
+    if (r.seal.done()) seal(r, null);
+  }
+
+  private void enterRift(Rift r, RiftStage stage) {
+    switch (stage) {
+      case INCOMING -> {
+        if (r.warnMs > 0) announceWarned(r, "calamity.rift-warn", r.warnMs);
+      }
+      case OPEN -> openRift(r);
+      case CLOSING -> {
+        r.finalWave = true;
+        wave(r, true, active());
+        for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.rift-closing");
+      }
+      default -> {}
+    }
+  }
+
+  private void openRift(Rift r) {
+    var e = cfg();
+    r.ledger.applyPlanned();
+    String custom = e.s("rift.floor-itemsadder-id", "");
+    if (!custom.isBlank())
+      for (int[] c : r.cells) {
+        var b = r.world.getBlockAt(c[0], c[1] - 1, c[2]);
+        if (CustomBlocks.place(custom, b.getLocation())) r.ledger.markCustom(b);
+      }
+    r.nextWaveAge = r.age + EventRules.waveDelayMillis(e.i("rift.wave-seconds-min", 20), e.i("rift.wave-seconds-max", 30), random);
+    r.nextDegradeAge = r.age + e.i("rift.degrade-interval-seconds", 90) * 1000L;
+    r.nextGroanAge = r.age + 10_000;
+    hologram(r, "calamity.rift-holo-open");
+    particles(r.center(), Particle.LARGE_SMOKE, 30, 2, 0.05);
+    if (r.flavour == Flavour.LOUD) {
+      sound(r.center(), Sound.ENTITY_WARDEN_NEARBY_CLOSER, 3f, 0.5f);
+      announceLoud(r, "calamity.rift-open");
+    }
+    if (EventRules.chain(e.d("chain.meteor-near-rift", 0.2), meteors.size(), e.maxMeteors, random))
+      chains.add(new Chain("meteor", r.center(), clock.getAsLong() + 60_000 + random.nextInt(80_000), Flavour.QUIET));
+  }
+
+  private int wetCells(Rift r) {
+    int n = 0;
+    for (int[] c : r.cells)
+      if (r.world.getBlockAt(c[0], c[1], c[2]).getType() == Material.WATER
+          || r.world.getBlockAt(c[0], c[1] + 1, c[2]).getType() == Material.WATER) n++;
+    return n;
+  }
+
+  private void wave(Rift r, boolean last, List<Player> players) {
+    var e = cfg();
+    int size =
+        EventRules.waveSize(
+            e.i("rift.wave-size-min", 3),
+            e.i("rift.wave-size-max", 6),
+            CalamityRules.onlineScale(Math.max(1, players.size()), settings.get().i("online-full-strength", 8)),
+            last);
+    prune(r);
+    int n = Math.min(EventRules.topUp(r.mobs.size(), e.mobCap, size), globalRoom());
+    if (!playerNear(r, 80)) return;
+    var types = new ArrayList<EntityType>();
+    for (String name : e.riftMobs)
+      try {
+        types.add(EntityType.valueOf(name.toUpperCase(Locale.ROOT)));
+      } catch (IllegalArgumentException ignored) {
+        // Validation reports unknown names; a stale value never breaks a wave.
+      }
+    if (types.isEmpty()) return;
+    for (int i = 0; i < n; i++) {
+      var at = spawnSpot(r.world, r.x, r.z, 4, 9);
+      if (at == null) continue;
+      var entity = r.world.spawnEntity(at, types.get(random.nextInt(types.size())), CreatureSpawnEvent.SpawnReason.CUSTOM);
+      tag(r, entity);
+      if (entity instanceof LivingEntity living) {
+        noDrops(living);
+        var health = living.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+        if (health != null) {
+          health.addModifier(
+              new org.bukkit.attribute.AttributeModifier(
+                  new NamespacedKey(plugin, "calamity_buff"),
+                  last ? 0.5 : 0.25,
+                  org.bukkit.attribute.AttributeModifier.Operation.MULTIPLY_SCALAR_1));
+          living.setHealth(health.getValue());
+        }
+        if (last) living.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, 0, false, false));
+      }
+      if (entity instanceof Mob mob) {
+        var target = nearestPlayer(at, 40);
+        if (target != null) mob.setTarget(target);
+      }
+    }
+  }
+
+  /** Terrain around an open rift wears away very slowly: grass to dirt, dirt to stone, a few blocks in radius 3-4. */
+  private void degrade(Rift r) {
+    var e = cfg();
+    if (r.age < r.nextDegradeAge || r.degraded >= e.i("rift.degrade-max-blocks", 12)) return;
+    r.nextDegradeAge = r.age + e.i("rift.degrade-interval-seconds", 90) * 1000L;
+    if (!CalamityRules.roll(e.d("rift.degrade-chance", 0.3), random)) return;
+    int radius = EventRules.degradeRadius(e.i("rift.degrade-radius", 3));
+    var cell = r.cells.get(random.nextInt(r.cells.size()));
+    int x = cell[0] + random.nextInt(radius * 2 + 1) - radius, z = cell[2] + random.nextInt(radius * 2 + 1) - radius;
+    if (!r.world.isChunkLoaded(x >> 4, z >> 4)) return;
+    var block = r.world.getBlockAt(x, top(r.world, x, z), z);
+    String to = EventRules.degrade(block.getType().name());
+    var material = to == null ? null : Material.matchMaterial(to);
+    if (material == null || love.claimed(block.getLocation()) || block.getState(false) instanceof TileState) return;
+    r.degraded++;
+    r.ledger.plan(block, material.createBlockData());
+    commit(r, () -> {});
+  }
+
+  /** Water held long enough or obsidian on top ends the waves for good: a guaranteed reward, then the rift fades. */
+  private void seal(Rift r, Player by) {
+    if (r.sealedAge >= 0 || r.stage == RiftStage.INCOMING || r.stage == RiftStage.ENDING) return;
+    var e = cfg();
+    r.sealedAge = r.age;
+    if (by != null) r.participants.add(by.getUniqueId());
+    var sealed = Material.matchMaterial(e.s("rift.sealed-material", "OBSIDIAN"));
+    String custom = e.s("rift.sealed-itemsadder-id", "");
+    for (int[] c : r.cells) r.ledger.plan(r.world.getBlockAt(c[0], c[1] - 1, c[2]), (sealed != null && sealed.isBlock() ? sealed : Material.OBSIDIAN).createBlockData());
+    commit(
+        r,
+        () -> {
+          if (!custom.isBlank())
+            for (int[] c : r.cells) {
+              var b = r.world.getBlockAt(c[0], c[1] - 1, c[2]);
+              if (CustomBlocks.place(custom, b.getLocation())) r.ledger.markCustom(b);
+            }
+        });
+    hologram(r, "calamity.rift-holo-sealed");
+    sound(r.center(), Sound.BLOCK_BEACON_ACTIVATE, 2f, 1.2f);
+    particles(r.center(), Particle.CLOUD, 30, 1.5, 0.05);
+    reward(r);
+    for (Player p : near(r.world, r.x, r.z, e.d("announce-radius", 150))) lang.send(p, "calamity.rift-sealed");
+  }
+
+  /** Guaranteed: 1-2 scrap and experience for each of up to a few participants standing near. */
+  private void reward(Rift r) {
+    var e = cfg();
+    int max = Math.max(1, e.i("loot.seal-max-players", 4));
+    int given = 0;
+    for (UUID id : r.participants) {
+      var p = Bukkit.getPlayer(id);
+      if (p == null || !p.getWorld().equals(r.world)) continue;
+      if (p.getLocation().distanceSquared(r.center()) > Math.pow(e.d("loot.seal-radius", 24), 2)) continue;
+      if (given++ >= max) break;
+      int scrap = e.i("loot.seal-scrap-min", 1) + random.nextInt(Math.max(1, e.i("loot.seal-scrap-max", 2) - e.i("loot.seal-scrap-min", 1) + 1));
+      var drop = p.getInventory().addItem(new ItemStack(Material.NETHERITE_SCRAP, scrap));
+      drop.values().forEach(left -> p.getWorld().dropItemNaturally(p.getLocation(), left));
+      p.giveExp(e.i("loot.seal-xp", 40));
+      lang.send(p, "calamity.rift-reward", Map.of("n", Integer.toString(scrap)));
+    }
+  }
+
+  /** A floor block of an open rift may hold scrap; late in the rift's life the chance is higher. */
+  private void lootRiftFloor(Rift r, Player p, Block b) {
+    if (r.stage != RiftStage.OPEN && r.stage != RiftStage.CLOSING) return;
+    var e = cfg();
+    if (!r.paid.add(b.getX() + ":" + b.getY() + ":" + b.getZ())) return;
+    r.participants.add(p.getUniqueId());
+    double chance =
+        EventRules.scrapChance(
+            e.d("loot.rift-floor-chance", 0.06),
+            0,
+            1,
+            1,
+            EventRules.flavourLoot(r.flavour, e.d("loot.quiet-multiplier", 1.6))
+                * EventRules.riftLateLoot(r.age - r.warnMs, r.lifetimeMs, e.d("loot.rift-late-bonus", 1.0)));
+    if (CalamityRules.roll(chance, random)) {
+      r.world.dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.NETHERITE_SCRAP, 1));
+      lang.send(p, "calamity.rift-floor-loot");
+    }
+  }
+
+  // ---------------------------------------------------------------- hologram
+
+  private HologramService holograms() {
+    return Bukkit.getServicesManager().load(HologramService.class);
+  }
+
+  private void hologram(Rift r, String key) {
+    var hs = holograms();
+    if (hs == null || r.cells.isEmpty()) return;
+    String id = HOLO_PREFIX + r.id;
+    var cell = r.cells.get(r.cells.size() / 2);
+    var hologram =
+        new Hologram(
+            id,
+            Position.of(new Location(r.world, cell[0] + 0.5, cell[1] + 1.3, cell[2] + 0.5)),
+            List.of(new Page(List.of(new Line(key, "")), null)),
+            0,
+            false,
+            0.27,
+            24);
+    r.holo =
+        r.holo
+            .handle((v, error) -> null)
+            .thenCompose(
+                v -> main.call(() -> hs.save(hologram, hs.get(id).map(Snapshot::revision).orElse(0L))).thenCompose(f -> f))
+            .exceptionally(
+                error -> {
+                  plugin.getLogger().warning("calamity events: hologram not saved: " + error);
+                  return null;
+                });
+  }
+
+  private void removeHologram(Rift r) {
+    var hs = holograms();
+    if (hs == null) return;
+    String id = HOLO_PREFIX + r.id;
+    r.holo =
+        r.holo
+            .handle((v, error) -> null)
+            .thenCompose(
+                v ->
+                    main.call(() -> hs.get(id).map(s -> hs.delete(id, s.revision())).orElse(CompletableFuture.completedFuture(null)))
+                        .thenCompose(f -> f))
+            .exceptionally(error -> null);
+  }
+
+  /** Holograms are stored in SQLite: one left by a crashed rift would say "open" forever, so they are swept by id prefix. */
+  private void sweepHolograms() {
+    var hs = holograms();
+    if (hs == null) return;
+    swept = true;
+    var live = new HashSet<String>();
+    for (Rift r : rifts) live.add(HOLO_PREFIX + r.id);
+    for (Snapshot s : List.copyOf(hs.all()))
+      if (s.value().id().startsWith(HOLO_PREFIX) && !live.contains(s.value().id()))
+        hs.delete(s.value().id(), s.revision()).exceptionally(error -> null);
+  }
+
+  // ---------------------------------------------------------------- mobs
+
+  private void tag(Ev ev, Entity entity) {
+    entity.getPersistentDataContainer().set(tagKey, PersistentDataType.STRING, ev.id);
+    entity.setPersistent(false);
+    ev.mobs.add(entity.getUniqueId());
+    if (entity instanceof Mob mob) mob.setCanPickupItems(false);
+  }
+
+  private static void noDrops(LivingEntity living) {
+    var gear = living.getEquipment();
+    if (gear == null) return;
+    for (EquipmentSlot slot : EquipmentSlot.values())
+      try {
+        gear.setDropChance(slot, 0f);
+      } catch (IllegalArgumentException ignored) {
+        // Slots a mob cannot wear (body) have no drop chance.
+      }
+  }
+
+  private void prune(Ev ev) {
+    ev.mobs.removeIf(
+        id -> {
+          var e = Bukkit.getEntity(id);
+          return e == null || !e.isValid();
+        });
+  }
+
+  private int liveMobs() {
+    int n = 0;
+    for (Ev ev : all()) n += ev.mobs.size();
+    return n;
+  }
+
+  private int globalRoom() {
+    return Math.max(0, cfg().i("global-mob-cap", 28) - liveMobs());
+  }
+
+  private Player nearestPlayer(Location at, double radius) {
+    Player best = null;
+    double bestD = radius * radius;
+    for (Player p : at.getWorld().getPlayers()) {
+      if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) continue;
+      double d = p.getLocation().distanceSquared(at);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private void removeMobs(Ev ev) {
+    for (UUID id : ev.mobs) {
+      var e = Bukkit.getEntity(id);
+      if (e != null) e.remove();
+    }
+    ev.mobs.clear();
+  }
+
+  /** Removes tagged leftovers (a crash, a reload) from the loaded worlds. */
+  private void sweepTagged() {
+    for (World w : Bukkit.getWorlds())
+      for (Mob mob : w.getEntitiesByClass(Mob.class))
+        if (mob.getPersistentDataContainer().has(tagKey, PersistentDataType.STRING)) mob.remove();
+  }
+
+  private Location spawnSpot(World w, int cx, int cz, double min, double max) {
+    for (int attempt = 0; attempt < 8; attempt++) {
+      double angle = random.nextDouble() * Math.PI * 2, d = min + random.nextDouble() * (max - min);
+      int x = (int) Math.floor(cx + Math.cos(angle) * d), z = (int) Math.floor(cz + Math.sin(angle) * d);
+      if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
+      int y = top(w, x, z);
+      var ground = w.getBlockAt(x, y, z);
+      if (!ground.getType().isSolid() || !w.getBlockAt(x, y + 1, z).isPassable() || !w.getBlockAt(x, y + 2, z).isPassable()) continue;
+      var at = new Location(w, x + 0.5, y + 1, z + 0.5);
+      if (love.claimed(at)) continue;
+      return at;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- ending an event
+
+  /** Takes an event out of the world: mobs, hologram and every changed block go back. */
+  private void finish(Ev ev, boolean save) {
+    if (!all().contains(ev)) return;
+    meteors.remove(ev);
+    rifts.remove(ev);
+    if (ev instanceof Meteor m && m.fall != null) m.fall.cancel();
+    removeMobs(ev);
+    if (ev instanceof Rift r) removeHologram(r);
+    var around = near(ev.world, ev.x, ev.z, 12);
+    orphans.addAll(ev.ledger.restoreAll());
+    for (Player p : around) {
+      var at = p.getLocation();
+      if (at.getBlock().getType().isSolid() || at.clone().add(0, 1, 0).getBlock().getType().isSolid()) {
+        // Refilled ground under someone's feet (they stood in the crater): lift them to the surface.
+        p.teleport(new Location(ev.world, at.getX(), top(ev.world, at.getBlockX(), at.getBlockZ()) + 1, at.getZ(), at.getYaw(), at.getPitch()));
+      }
+    }
+    if (save) persist();
+  }
+
+  @EventHandler
+  public void chunkLoad(ChunkLoadEvent event) {
+    if (orphans.isEmpty() || closed) return;
+    var chunk = event.getChunk();
+    var mine = new ArrayList<Snap>();
+    for (Snap s : orphans) if (s.world.equals(chunk.getWorld().getName()) && s.x >> 4 == chunk.getX() && s.z >> 4 == chunk.getZ()) mine.add(s);
+    if (mine.isEmpty()) return;
+    orphans.removeAll(mine);
+    BlockLedger.restore(mine);
+    persist();
+  }
+
+  // ---------------------------------------------------------------- protection of event blocks
+
+  private Ev at(Block b) {
+    for (Ev ev : all()) if (ev.world.equals(b.getWorld()) && ev.ledger.has(b)) return ev;
+    return null;
+  }
+
+  private static boolean isCore(Meteor m, Block b) {
+    return b.getX() == m.coreX && b.getY() == m.coreY && b.getZ() == m.coreZ;
+  }
+
+  private static boolean isFloor(Rift r, Block b) {
+    for (int[] c : r.cells) if (c[0] == b.getX() && c[2] == b.getZ() && c[1] - 1 == b.getY()) return true;
+    return false;
+  }
+
+  /** A cell of the crack, or the block right above it. */
+  private static boolean inCell(Rift r, Block b) {
+    for (int[] c : r.cells) if (c[0] == b.getX() && c[2] == b.getZ() && (b.getY() == c[1] || b.getY() == c[1] + 1)) return true;
+    return false;
+  }
+
+  private final Map<UUID, Long> warnedAtMessage = new HashMap<>();
+
+  /** One reply per few seconds, so a player hammering a protected block is not spammed. */
+  private boolean quiet(Player p) {
+    long now = clock.getAsLong();
+    if (now - warnedAtMessage.getOrDefault(p.getUniqueId(), 0L) < 3000) return true;
+    warnedAtMessage.put(p.getUniqueId(), now);
+    return false;
+  }
+
+  @EventHandler(priority = EventPriority.HIGH)
+  public void breakBlock(BlockBreakEvent event) {
+    var b = event.getBlock();
+    var ev = at(b);
+    if (ev == null) return;
+    var p = event.getPlayer();
+    if (ev instanceof Meteor m && m.impacted && isCore(m, b)) {
+      if (m.cooledAge < 0) {
+        event.setCancelled(true);
+        p.setFireTicks(Math.max(p.getFireTicks(), 100));
+        p.damage(cfg().d("meteor.break-damage", 2));
+        if (!quiet(p)) lang.send(p, "calamity.meteor-hot");
+        return;
+      }
+      if (event.isCancelled()) return;
+      event.setDropItems(false);
+      m.participants.add(p.getUniqueId());
+      lootMeteor(m, p, b.getLocation());
+      return;
+    }
+    if (event.isCancelled()) return;
+    event.setDropItems(false); // Event blocks never drop their own material.
+    if (ev instanceof Rift r && isFloor(r, b)) lootRiftFloor(r, p, b);
+  }
+
+  @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+  public void placeBlock(BlockPlaceEvent event) {
+    var b = event.getBlockPlaced();
+    var p = event.getPlayer();
+    var type = b.getType();
+    if (type == Material.OBSIDIAN || type == Material.CRYING_OBSIDIAN)
+      for (Rift r : rifts)
+        if (r.world.equals(b.getWorld())
+            && (r.stage == RiftStage.OPEN || r.stage == RiftStage.CLOSING)
+            && inCell(r, b)) {
+          seal(r, p);
+          return;
+        }
+    if (at(b) == null) return;
+    event.setCancelled(true);
+    if (!quiet(p)) lang.send(p, "calamity.event-no-build");
+  }
+
+  @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+  public void water(PlayerBucketEmptyEvent event) {
+    if (event.getBucket() != Material.WATER_BUCKET) return;
+    var b = event.getBlock();
+    var id = event.getPlayer().getUniqueId();
+    for (Meteor m : meteors)
+      if (m.impacted && m.cooledAge < 0 && m.world.equals(b.getWorld())
+          && Math.abs(b.getX() - m.coreX) <= 5 && Math.abs(b.getZ() - m.coreZ) <= 5 && Math.abs(b.getY() - m.coreY) <= 5)
+        m.participants.add(id);
+    for (Rift r : rifts)
+      if (r.world.equals(b.getWorld()))
+        for (int[] c : r.cells)
+          if (Math.abs(b.getX() - c[0]) <= 3 && Math.abs(b.getZ() - c[2]) <= 3 && Math.abs(b.getY() - c[1]) <= 3) {
+            r.participants.add(id);
+            break;
+          }
+  }
+
+  @EventHandler(ignoreCancelled = true)
+  public void explode(EntityExplodeEvent event) {
+    if (!all().isEmpty()) event.blockList().removeIf(b -> at(b) != null);
+  }
+
+  @EventHandler(ignoreCancelled = true)
+  public void explode(BlockExplodeEvent event) {
+    if (!all().isEmpty()) event.blockList().removeIf(b -> at(b) != null);
+  }
+
+  @EventHandler(ignoreCancelled = true)
+  public void piston(BlockPistonExtendEvent event) {
+    if (!all().isEmpty() && event.getBlocks().stream().anyMatch(b -> at(b) != null)) event.setCancelled(true);
+  }
+
+  @EventHandler(ignoreCancelled = true)
+  public void piston(BlockPistonRetractEvent event) {
+    if (!all().isEmpty() && event.getBlocks().stream().anyMatch(b -> at(b) != null)) event.setCancelled(true);
+  }
+
+  /** Whoever hurts an event's mob counts as a defender: it widens the scrap chance of that event. */
+  @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+  public void defend(EntityDamageByEntityEvent event) {
+    String id = event.getEntity().getPersistentDataContainer().get(tagKey, PersistentDataType.STRING);
+    if (id == null) return;
+    Entity damager = event.getDamager();
+    if (damager instanceof Projectile projectile && projectile.getShooter() instanceof Entity shooter) damager = shooter;
+    if (!(damager instanceof Player p)) return;
+    for (Ev ev : all()) if (ev.id.equals(id)) ev.participants.add(p.getUniqueId());
+  }
+
+  @EventHandler
+  public void join(PlayerJoinEvent event) {
+    loadObservation(event.getPlayer());
+  }
+
+  @EventHandler
+  public void quit(PlayerQuitEvent event) {
+    var id = event.getPlayer().getUniqueId();
+    observed.remove(id);
+    afk.remove(id);
+    vanished.remove(id);
+    warnedAtMessage.remove(id);
+    warnedAt.remove(id);
+  }
+
+  @EventHandler
+  public void afk(AfkChangeEvent event) {
+    if (event.isAfk()) afk.add(event.getPlayer().getUniqueId());
+    else afk.remove(event.getPlayer().getUniqueId());
+  }
+
+  @EventHandler
+  public void vanish(VanishChangeEvent event) {
+    if (event.isVanished()) vanished.add(event.getPlayer().getUniqueId());
+    else vanished.remove(event.getPlayer().getUniqueId());
+  }
+
+  // ---------------------------------------------------------------- astrologer
+
+  private LoveEssentialService service() {
+    return Bukkit.getServicesManager().load(LoveEssentialService.class);
+  }
+
+  private static boolean astrologer(NpcDefinition npc) {
+    return "astrologer".equals(npc.option(ROLE_TAG, ""));
+  }
+
+  private boolean astrologerClick(Player p, NpcDefinition npc) {
+    if (closed || !astrologer(npc) || !plugin.module("calamities")) return false;
+    observe(p);
+    return true;
+  }
+
+  private void loadObservation(Player p) {
+    var api = service();
+    if (api == null) return;
+    UUID id = p.getUniqueId();
+    api.profile(id, OBSERVATION_KEY)
+        .whenComplete(
+            (value, error) ->
+                main.execute(
+                    () -> {
+                      if (closed || Bukkit.getPlayer(id) == null || error != null || value.isEmpty()) return;
+                      try {
+                        observed.put(id, Long.parseLong(value.get().trim()));
+                      } catch (NumberFormatException ignored) {
+                        // An unreadable value counts as no observation.
+                      }
+                    }));
+  }
+
+  /**
+   * Helping the astrologer: the player stands next to the astrologer and watches the sky with him. The
+   * time is stored in the profile; for the configured number of hours the player hears early warnings
+   * of loud events. Once per cooldown, so it cannot be done from afar or kept running.
+   */
+  private void observe(Player p) {
+    var e = cfg();
+    long now = clock.getAsLong();
+    long last = observed.getOrDefault(p.getUniqueId(), 0L);
+    long cooldown = (long) (e.d("astrologer.cooldown-minutes", 30) * 60_000);
+    if (last > 0 && now - last < cooldown) {
+      lang.send(p, "calamity.astro-cooldown", Map.of("minutes", Long.toString(Math.max(1, (cooldown - (now - last)) / 60_000))));
+      return;
+    }
+    observed.put(p.getUniqueId(), now);
+    var api = service();
+    if (api != null)
+      api.profile(p.getUniqueId(), OBSERVATION_KEY, Long.toString(now))
+          .exceptionally(
+              error -> {
+                plugin.getLogger().warning("calamity events: observation not saved: " + error);
+                return null;
+              });
+    lang.send(p, "calamity.astro-observed", Map.of("hours", String.format(Locale.ROOT, "%.0f", e.d("astrologer.valid-hours", 6))));
+    if (!CalamityRules.roll(e.d("astrologer.zone-hint-chance", 0.5), random)) return;
+    int grid = e.i("astrologer.zone-grid", 150);
+    for (Rift r : rifts)
+      if (r.flavour == Flavour.LOUD || r.found) {
+        lang.send(
+            p,
+            "calamity.astro-zone",
+            Map.of(
+                "x", Integer.toString(EventRules.approximate(r.x, grid, r.offX)),
+                "z", Integer.toString(EventRules.approximate(r.z, grid, r.offZ)),
+                "world", r.world.getName()));
+        return;
+      }
+    lang.send(p, "calamity.astro-calm");
+  }
+
+  private void observeCommand(Player p) {
+    var api = service();
+    double range = cfg().d("astrologer.range", 6);
+    if (api != null)
+      for (var npc : api.npcs())
+        if (astrologer(npc)) {
+          var body = api.entity(npc.id());
+          if (body.isPresent()
+              && body.get().getWorld().equals(p.getWorld())
+              && body.get().getLocation().distanceSquared(p.getLocation()) <= range * range) {
+            observe(p);
+            return;
+          }
+        }
+    lang.send(p, "calamity.astro-far");
+  }
+
+  private void astrologerCommand(CommandSender sender, String[] args) {
+    String op = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "observe";
+    if (op.equals("observe")) {
+      if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.input");
+      observeCommand(p);
+      return;
+    }
+    admin(sender);
+    var api = service();
+    if (api == null) throw new IllegalArgumentException("errors.module-disabled");
+    switch (op) {
+      case "create" -> {
+        if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.input");
+        String id = "astrologer-" + Integer.toString(random.nextInt(0xFFFFFF), 16);
+        var definition =
+            NpcDefinition.create(id, p.getUniqueId(), "calamity.astro-name", "MANNEQUIN", Position.of(p.getLocation()))
+                .withSettings(Map.of(ROLE_TAG, "astrologer", "look-at", "true"));
+        api.save(definition, 0)
+            .whenComplete(
+                (saved, error) ->
+                    main.execute(
+                        () -> {
+                          if (closed) return;
+                          if (error != null) lang.send(sender, "errors.input");
+                          else lang.send(sender, "calamity.astro-created", Map.of("number", Integer.toString(api.number(id))));
+                        }));
+      }
+      case "bind", "unbind" -> {
+        NpcDefinition target = null;
+        if (args.length > 2) {
+          try {
+            target = api.byNumber(Integer.parseInt(args[2])).flatMap(api::npc).orElse(null);
+          } catch (NumberFormatException ignored) {
+            // Falls through to the "no NPC" reply.
+          }
+        } else if (sender instanceof Player p && p.getTargetEntity(6) != null) {
+          target = api.identify(p.getTargetEntity(6)).flatMap(api::npc).orElse(null);
+        }
+        if (target == null) throw new IllegalArgumentException("calamity.astro-nonpc");
+        boolean bind = op.equals("bind");
+        var changed = target.withSetting(ROLE_TAG, bind ? "astrologer" : null);
+        api.save(changed, target.revision())
+            .whenComplete(
+                (saved, error) ->
+                    main.execute(
+                        () -> {
+                          if (closed) return;
+                          lang.send(sender, error != null ? "errors.input" : bind ? "calamity.astro-bound" : "calamity.astro-unbound");
+                        }));
+      }
+      default -> throw new IllegalArgumentException("calamity.usage-events");
+    }
+  }
+
+  // ---------------------------------------------------------------- commands
+
+  private void admin(CommandSender sender) {
+    if (!sender.hasPermission("loveessential.calamities.admin")) throw new IllegalArgumentException("errors.permission");
+  }
+
+  /** The subcommands of this module; returns false when {@code sub} is not one of them. */
+  public boolean command(CommandSender sender, String sub, String[] args) {
+    switch (sub) {
+      case "meteor", "rift" -> {
+        admin(sender);
+        kindCommand(sender, sub, args);
+      }
+      case "clear" -> {
+        admin(sender);
+        int n = clear(null);
+        lang.send(sender, "calamity.events-cleared", Map.of("n", Integer.toString(n)));
+      }
+      case "list" -> {
+        admin(sender);
+        list(sender);
+      }
+      case "astrologer" -> astrologerCommand(sender, args);
+      default -> {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private void kindCommand(CommandSender sender, String kind, String[] args) {
+    String op = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "list";
+    switch (op) {
+      case "start" -> start(sender, kind, args);
+      case "clear" -> lang.send(sender, "calamity.events-cleared", Map.of("n", Integer.toString(clear(kind))));
+      case "list" -> list(sender);
+      default -> throw new IllegalArgumentException("calamity.usage-events");
+    }
+  }
+
+  private Flavour flavourOf(String word) {
+    if (word == null) return Flavour.LOUD;
+    return switch (word.toLowerCase(Locale.ROOT)) {
+      case "quiet", "тихий", "тихое" -> Flavour.QUIET;
+      case "loud", "общий", "общее" -> Flavour.LOUD;
+      default -> throw new IllegalArgumentException("calamity.usage-events");
+    };
+  }
+
+  private void start(CommandSender sender, String kind, String[] args) {
+    Flavour flavour = flavourOf(args.length > 2 ? args[2] : null);
+    boolean now = args.length > 3 && args[3].equalsIgnoreCase("now");
+    var e = cfg();
+    if (!EventRules.canStart(count(kind), kind.equals("meteor") ? e.maxMeteors : e.maxRifts)) {
+      lang.send(sender, "calamity.events-limit");
+      return;
+    }
+    var players = active();
+    if (players.isEmpty()) {
+      lang.send(sender, "calamity.events-noplayers");
+      return;
+    }
+    Location anchor = sender instanceof Player p ? p.getLocation() : players.get(random.nextInt(players.size())).getLocation();
+    var ev = create(kind, flavour, anchor, players, now);
+    if (ev == null) {
+      lang.send(sender, "calamity.events-nosite");
+      return;
+    }
+    lang.send(sender, "calamity.events-started", Map.of("kind", kind, "flavour", flavour.name().toLowerCase(Locale.ROOT), "id", ev.id,
+        "x", Integer.toString(ev.x), "z", Integer.toString(ev.z)));
+  }
+
+  /** Ends every event (of one kind, or all) and puts the world back. */
+  public int clear(String kind) {
+    int n = 0;
+    for (Ev ev : all())
+      if (kind == null || ev.kind().equals(kind)) {
+        finish(ev, true);
+        n++;
+      }
+    return n;
+  }
+
+  private void list(CommandSender sender) {
+    var all = all();
+    if (all.isEmpty()) lang.send(sender, "calamity.events-empty");
+    for (Ev ev : all)
+      lang.send(sender, "calamity.events-line", Map.of(
+          "kind", ev.kind(), "flavour", ev.flavour.name().toLowerCase(Locale.ROOT), "stage", ev.stageName(), "id", ev.id,
+          "age", Long.toString(ev.age / 1000), "x", Integer.toString(ev.x), "z", Integer.toString(ev.z), "world", ev.world.getName()));
+  }
+
+  // ---------------------------------------------------------------- read access
+
+  /** Active events as {@code kind:flavour:stage}, for tests and other modules. */
+  public List<String> describe() {
+    var out = new ArrayList<String>();
+    for (Ev ev : all()) out.add(ev.kind() + ":" + ev.flavour.name().toLowerCase(Locale.ROOT) + ":" + ev.stageName());
+    return out;
+  }
+
+  public int meteors() {
+    return meteors.size();
+  }
+
+  public int rifts() {
+    return rifts.size();
+  }
+}

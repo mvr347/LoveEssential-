@@ -9,7 +9,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.EntityType;
 
 /** A parsed snapshot of the {@code calamities} configuration, so event handlers do not parse lists. */
-final class CalamitySettings {
+public final class CalamitySettings {
   /** How a disease spreads. */
   enum Mode {
     INDIVIDUAL,
@@ -35,6 +35,8 @@ final class CalamitySettings {
   final List<EntityType> invaders;
   final List<String> deniedWorlds;
   final List<String> allowedWorlds;
+  /** Meteorites and rifts ({@code events} section); public for {@code calamity.event}. */
+  public final dev.lovelace.loveessential.calamity.event.EventSettings events;
 
   CalamitySettings(ConfigurationSection root) {
     this.c = root.getConfigurationSection("calamities");
@@ -62,13 +64,14 @@ final class CalamitySettings {
     invaders = List.copyOf(mobs);
     deniedWorlds = c.getStringList("access.denied-worlds");
     allowedWorlds = c.getStringList("access.allowed-worlds");
+    events = new dev.lovelace.loveessential.calamity.event.EventSettings(c.getConfigurationSection("events"));
   }
 
   double d(String path, double fallback) {
     return c.getDouble(path, fallback);
   }
 
-  int i(String path, int fallback) {
+  public int i(String path, int fallback) {
     return c.getInt(path, fallback);
   }
 
@@ -93,7 +96,7 @@ final class CalamitySettings {
   private final Map<String, Boolean> worlds = new java.util.concurrent.ConcurrentHashMap<>();
 
   /** Cached per snapshot: asked on every exhaustion event, and the patterns compile to regexes. */
-  boolean worldAllowed(String world) {
+  public boolean worldAllowed(String world) {
     return worlds.computeIfAbsent(
         world,
         name -> !matches(deniedWorlds, name) && (allowedWorlds.isEmpty() || matches(allowedWorlds, name)));
@@ -189,6 +192,7 @@ final class CalamitySettings {
             "types.infertile.crop-list"))
       for (String name : c.getStringList(list))
         if (Material.matchMaterial(name) == null) throw new IllegalArgumentException("errors.config");
+    dev.lovelace.loveessential.calamity.event.EventSettings.validate(c);
   }
 
   private static void range(ConfigurationSection c, String path, double min, double max) {
