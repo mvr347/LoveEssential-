@@ -109,7 +109,7 @@ public final class EventSettings {
       if (c.getDouble(pair + "-min", 0) > c.getDouble(pair + "-max", Double.MAX_VALUE))
         throw new IllegalArgumentException("errors.config");
     if (c.getDouble("quiet-announce-min-seconds", 60) > c.getDouble("quiet-announce-max-seconds", 120)
-        || c.getDouble("site.min-distance", 60) >= c.getDouble("site.max-distance", 110))
+        || c.getDouble("site.min-distance", 25) >= c.getDouble("site.max-distance", 45))
       throw new IllegalArgumentException("errors.config");
     for (String name : c.getStringList("rift.mobs"))
       try {

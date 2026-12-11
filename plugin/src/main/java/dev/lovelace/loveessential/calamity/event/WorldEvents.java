@@ -73,6 +73,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     boolean found;
     long announceAt = -1;
     boolean announced;
+    /** Chunks of the footprint, computed once from the ledger. */
+    long[] chunks;
 
     Ev(String id, Flavour flavour, World world, int x, int y, int z, Random random) {
       this.id = id;
@@ -103,6 +105,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     long raidAt, raidEndAge;
     int raidRemaining;
     int fires;
+    int rim;
     BukkitTask fall;
 
     Meteor(String id, Flavour f, World w, int x, int y, int z, Random r) {
@@ -447,7 +450,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   private Location pickSpot(Flavour flavour, Location anchor, List<Player> players) {
     var e = cfg();
-    double min = e.d("site.min-distance", 60), max = e.d("site.max-distance", 110);
+    double min = e.d("site.min-distance", 25), max = e.d("site.max-distance", 45);
     if (anchor != null) {
       double angle = random.nextDouble() * Math.PI * 2, d = 28 + random.nextDouble() * 20;
       return new Location(
@@ -528,6 +531,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (!freeSite(w, cx, cz, r + fire + 1)) return null;
     int topC = top(w, cx, cz);
     var m = new Meteor(nextId(), flavour, w, cx, topC, cz, random);
+    m.rim = r;
     int maxDepth = (int) Math.ceil(r * 0.6);
     for (int dx = -r; dx <= r; dx++)
       for (int dz = -r; dz <= r; dz++) {
@@ -664,6 +668,17 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   // ---------------------------------------------------------------- meteorite
 
+  /** Whether every chunk of the footprint is loaded: nothing is placed or polled otherwise, so no chunk is ever forced to load. */
+  private boolean siteLoaded(Ev ev) {
+    if (ev.chunks == null) {
+      var keys = new TreeSet<Long>();
+      for (Snap s : ev.ledger.snaps()) keys.add(((long) (s.x >> 4) << 32) | ((s.z >> 4) & 0xFFFFFFFFL));
+      ev.chunks = keys.stream().mapToLong(Long::longValue).toArray();
+    }
+    for (long k : ev.chunks) if (!ev.world.isChunkLoaded((int) (k >> 32), (int) k)) return false;
+    return true;
+  }
+
   private void advance(Meteor m, long dt, List<Player> players) {
     m.age += dt;
     var next = EventRules.meteorStage(m.age, m.warnMs, m.fallMs, m.lifetimeMs, m.cooledAge, m.endAge);
@@ -671,12 +686,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
       finish(m, true);
       return;
     }
-    if (!m.armed) next = MeteorStage.INCOMING; // Nothing falls until the plan is stored.
+    // Nothing falls until the plan is stored and the whole site is loaded.
+    if (!m.armed || !m.impacted && !siteLoaded(m)) next = MeteorStage.INCOMING;
     while (m.stage.ordinal() < next.ordinal()) {
       m.stage = MeteorStage.values()[m.stage.ordinal() + 1];
       enterMeteor(m, m.stage);
     }
-    if (!m.impacted) return;
+    if (!m.impacted || !siteLoaded(m)) return; // An unloaded site is not polled: that would load it.
     if (m.stage == MeteorStage.HOT) {
       heat(m);
       Block core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
@@ -779,16 +795,25 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (m.fires < 3 && CalamityRules.roll(e.d("meteor.ignite-chance", 0.06), random)) ignite(m);
   }
 
+  /**
+   * Fire goes only on a burnable block in the ring just outside the rim (inside the area checked for claims), with nothing else
+   * burnable around it, and the base block is recorded so whatever the fire eats is put back.
+   */
   private void ignite(Meteor m) {
-    int radius = Math.clamp(cfg().i("meteor.ignite-radius", 3), 1, EventRules.DEGRADE_MAX);
-    int x = m.coreX + random.nextInt(radius * 2 + 1) - radius, z = m.coreZ + random.nextInt(radius * 2 + 1) - radius;
-    if (!m.world.isChunkLoaded(x >> 4, z >> 4)) return;
+    int extra = Math.clamp(cfg().i("meteor.ignite-radius", 3), 1, EventRules.DEGRADE_MAX);
+    double angle = random.nextDouble() * Math.PI * 2, d = m.rim + 1 + random.nextInt(extra);
+    int x = m.coreX + (int) Math.round(Math.cos(angle) * d), z = m.coreZ + (int) Math.round(Math.sin(angle) * d);
+    if (!m.world.isChunkLoaded((x - 2) >> 4, (z - 2) >> 4) || !m.world.isChunkLoaded((x + 2) >> 4, (z + 2) >> 4)) return;
     int t = top(m.world, x, z);
     var below = m.world.getBlockAt(x, t, z);
     var spot = m.world.getBlockAt(x, t + 1, z);
-    if (!below.getType().isBurnable() || !spot.getType().isAir()) return;
+    if (!below.getType().isBurnable() || !spot.getType().isAir() || below.getState(false) instanceof TileState) return;
     if (love.claimed(spot.getLocation())) return;
+    for (var face : List.of(org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.NORTH, org.bukkit.block.BlockFace.SOUTH,
+        org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST))
+      if (spot.getRelative(face).getType().isBurnable()) return;
     m.fires++;
+    m.ledger.plan(below, below.getBlockData());
     m.ledger.plan(spot, Material.FIRE.createBlockData());
     commit(m, () -> {});
   }
@@ -899,13 +924,14 @@ public final class WorldEvents implements Listener, AutoCloseable {
       finish(r, true);
       return;
     }
-    if (!r.armed && next != RiftStage.SEALED) next = RiftStage.INCOMING;
+    if ((!r.armed || r.stage == RiftStage.INCOMING && !siteLoaded(r)) && next != RiftStage.SEALED) next = RiftStage.INCOMING;
     if (next != r.stage) {
       r.stage = next;
       enterRift(r, next);
       if (!rifts.contains(r)) return;
     }
     if (r.stage != RiftStage.OPEN && r.stage != RiftStage.CLOSING) return;
+    if (!siteLoaded(r)) return;
     var e = cfg();
     var cell = r.cells.get(random.nextInt(r.cells.size()));
     particles(new Location(r.world, cell[0] + 0.5, cell[1] + 1, cell[2] + 0.5), Particle.CAMPFIRE_COSY_SMOKE, 3, 0.2, 0.02);
@@ -1315,7 +1341,6 @@ public final class WorldEvents implements Listener, AutoCloseable {
       }
       if (event.isCancelled()) return;
       event.setDropItems(false);
-      m.participants.add(p.getUniqueId());
       lootMeteor(m, p, b.getLocation());
       return;
     }
