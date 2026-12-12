@@ -868,6 +868,29 @@ public final class Waystones implements Listener, AutoCloseable {
     return List.of();
   }
 
+  /**
+   * A price as a MiniMessage fragment: one glyph and count per coin denomination (white before each glyph, gui_gen RULE 10),
+   * or a short name when ItemsAdder has no image for the coin. Zero is "free".
+   */
+  private String coins(long amount) {
+    if (amount <= 0) return "Бесплатно";
+    java.util.List<dev.lovelace.lovecore.api.economy.Denomination> denominations = null;
+    try {
+      denominations = love.economy().map(LoveEconomy::allDenominations).orElse(null);
+    } catch (RuntimeException unavailable) {
+      // A price in a menu must never break the menu: the standard denominations are used instead.
+    }
+    var out = new StringBuilder();
+    for (var part : dev.lovelace.loveessential.carriage.CarriageRules.split(amount, denominations)) {
+      if (out.length() > 0) out.append(' ');
+      String token = "%img_" + part.coin() + "%";
+      String glyph = ItemsAdderFonts.resolve(token);
+      if (glyph.equals(token)) out.append("<white>").append(part.count()).append(' ').append(part.coin().replace("_coin", "")).append("</white>");
+      else out.append(glyph).append(" <white>").append(part.count()).append("</white>");
+    }
+    return out.toString();
+  }
+
   private Component text(String value, Map<String, String> vars) {
     return lang.renderText(value, vars);
   }
@@ -1900,13 +1923,7 @@ public final class Waystones implements Listener, AutoCloseable {
       if (mode.equals("paid")) {
         long cost = openCost(n);
         p.sendMessage(
-            lang.render(
-                    "waystones.pay-prompt",
-                    Map.of(
-                        "name",
-                        n.name(),
-                        "cost",
-                        cost + " " + love.economy().map(LoveEconomy::currencyName).orElse("монет")))
+            lang.renderText(lang.text("waystones.pay-prompt").replace("<cost>", coins(cost)), Map.of("name", n.name()))
                 .append(Component.space())
                 .append(
                     lang.render("waystones.pay-button")
@@ -1967,8 +1984,11 @@ public final class Waystones implements Listener, AutoCloseable {
               "" + r.cooldown(),
               "status",
               status(p, r, target));
+      // The price is spliced into the template as coin glyphs (a value passed through the variables is plain text).
       var lore =
-          plugin.getConfig().getStringList("waystones.gui.menus.waystones-travel.route-lore");
+          plugin.getConfig().getStringList("waystones.gui.menus.waystones-travel.route-lore").stream()
+              .map(line -> line.replace("<cost>", coins(r.cost())))
+              .toList();
       if (!travelOpen(p, target)) {
         card(
             m,
@@ -2439,7 +2459,7 @@ public final class Waystones implements Listener, AutoCloseable {
             plugin
                 .getConfig()
                 .getString("waystones.discovery.hints." + modeOf(n), "")
-                .replace("<cost>", "" + openCost(n));
+                .replace("<cost>", "" + openCost(n)); // plain text: the hint travels as an unparsed variable, a glyph template would show its tags
         for (boolean locked : new boolean[] {false, true}) {
           var label =
               entity(

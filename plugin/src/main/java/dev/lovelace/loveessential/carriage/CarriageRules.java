@@ -12,6 +12,9 @@ import org.bukkit.inventory.ItemStack;
 /** The carriage rules that need no server: ids, names, prices, fares and money splitting. */
 public final class CarriageRules {
   public static final int MAX_NAME = 40;
+  public static final int MAX_DESCRIPTION = 80;
+  /** Longest travel time an owner may set: the ride is a wait, not a trip, and a long one would look like a hang. */
+  public static final int MAX_SECONDS = 120;
   public static final long MAX_PRICE = 1_000_000_000L;
   private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
 

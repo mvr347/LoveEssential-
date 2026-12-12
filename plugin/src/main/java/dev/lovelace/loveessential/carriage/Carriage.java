@@ -291,11 +291,17 @@ public final class Carriage implements Listener, AutoCloseable {
       var route = doc.value();
       String world = Optional.ofNullable(Bukkit.getWorld(route.to().world())).map(w -> w.getName()).orElse("—");
       String distance = distance(p, route);
-      var lore =
-          render(
+      var lore = new ArrayList<Component>();
+      // The owner's own description comes first, dark gray like the other subtitles (gui_gen RULE 10).
+      if (!route.description().isBlank()) {
+        lore.add(lang.renderText(lang.text("carriage.route-description"), Map.of("description", route.description())));
+        lore.add(Component.empty());
+      }
+      lore.addAll(render(
               "carriage.route-lore",
-              Map.of("world", world, "distance", distance),
-              Map.of("price", price(CarriageRules.fare(free, route.price()))));
+              Map.of("world", world, "distance", distance,
+                  "time", lang.text(route.seconds() <= 0 || free ? "carriage.time-instant" : "carriage.time-seconds").replace("<seconds>", "" + route.seconds())),
+              Map.of("price", price(CarriageRules.fare(free, route.price())))));
       out.add(
           new ListMenu.Item(
               MenuStyle.item(Material.COMPASS, lang.renderText(lang.text("carriage.route-title"), Map.of("name", route.name())), lore),
@@ -465,7 +471,7 @@ public final class Carriage implements Listener, AutoCloseable {
     check(p, route);
     long fare = CarriageRules.fare(free, route.price());
     if (fare > 0 && love.economy().filter(e -> e.has(p, fare)).isEmpty()) throw new IllegalArgumentException("carriage.no-funds");
-    int warmup = free ? 0 : plugin.getConfig().getInt("carriage.rides.warmup-seconds", 3);
+    int warmup = free ? 0 : plugin.getConfig().getInt("carriage.rides.warmup-seconds", 3) + route.seconds();
     rides.put(p.getUniqueId(), new Ride(p, route, fare, ticks + warmup * 20L));
     p.closeInventory();
     if (warmup > 0) lang.send(p, "carriage.started", Map.of("name", route.name(), "seconds", "" + warmup));
@@ -643,7 +649,7 @@ public final class Carriage implements Listener, AutoCloseable {
     String first = args[0].toLowerCase(Locale.ROOT);
     if (first.equals("npc")) return args.length == 2 ? List.of("create", "bind", "unbind", "list") : List.of();
     if (first.equals("route")) {
-      if (args.length == 2) return List.of("add", "remove", "list", "price", "rename");
+      if (args.length == 2) return List.of("add", "remove", "list", "price", "rename", "desc", "time");
       if (args.length == 3 && !args[1].equalsIgnoreCase("add") && !args[1].equalsIgnoreCase("list"))
         return List.copyOf(routes.keySet());
     }
@@ -707,6 +713,23 @@ public final class Carriage implements Listener, AutoCloseable {
         var doc = existing(args);
         if (args.length < 3) throw new IllegalArgumentException("carriage.usage-price");
         save(sender, doc.value().withPrice(CarriageRules.parsePrice(args[2], denominations())), doc.revision(), "carriage.route-priced");
+      }
+      case "desc", "описание" -> {
+        var doc = existing(args);
+        // No text clears the description.
+        String text = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length)).trim();
+        save(sender, doc.value().withDescription(text), doc.revision(), "carriage.route-described");
+      }
+      case "time", "время" -> {
+        var doc = existing(args);
+        if (args.length < 3) throw new IllegalArgumentException("carriage.usage-time");
+        int seconds;
+        try {
+          seconds = Integer.parseInt(args[2]);
+        } catch (NumberFormatException bad) {
+          throw new IllegalArgumentException("carriage.usage-time");
+        }
+        save(sender, doc.value().withSeconds(seconds), doc.revision(), "carriage.route-timed");
       }
       case "rename", "переименовать" -> {
         var doc = existing(args);
