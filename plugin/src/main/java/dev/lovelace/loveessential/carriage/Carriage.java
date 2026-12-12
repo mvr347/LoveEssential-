@@ -301,7 +301,7 @@ public final class Carriage implements Listener, AutoCloseable {
               "carriage.route-lore",
               Map.of("world", world, "distance", distance,
                   "time", lang.text(route.seconds() <= 0 || free ? "carriage.time-instant" : "carriage.time-seconds").replace("<seconds>", "" + route.seconds())),
-              Map.of("price", price(CarriageRules.fare(free, route.price())))));
+              Map.of("price", price(CarriageRules.fare(free, quoted(p, route.price()))))));
       out.add(
           new ListMenu.Item(
               MenuStyle.item(Material.COMPASS, lang.renderText(lang.text("carriage.route-title"), Map.of("name", route.name())), lore),
@@ -326,7 +326,7 @@ public final class Carriage implements Listener, AutoCloseable {
           render(
               "carriage.shop-" + product.key + "-lore",
               Map.of(),
-              Map.of("price", price(CarriageRules.fare(free, productPrice(product)))));
+              Map.of("price", price(CarriageRules.fare(free, quoted(p, productPrice(product))))));
       out.add(
           new ListMenu.Item(
               MenuStyle.item(product.icon, lang.render("carriage.shop-" + product.key + "-title"), lore),
@@ -387,6 +387,18 @@ public final class Carriage implements Listener, AutoCloseable {
     return lang.contains(key) ? lang.render(key) : Component.text(id, net.kyori.adventure.text.format.NamedTextColor.WHITE);
   }
 
+  /**
+   * The listed price with the playstyle discount of this player (2026-12-12, owner: a more aggressive style rides cheaper).
+   * Without LoveBehavior the step is unknown and nobody gets a discount. Read on the main thread, and the same call prices the menu
+   * and the charge, so a button never promises a different fare than the one taken.
+   */
+  long quoted(Player p, long price) {
+    var levels = love.service(dev.lovelace.lovecore.api.social.BehaviorLevels.class);
+    if (levels.isEmpty()) return price;
+    return CarriageRules.discounted(price, levels.get().playstyleLevel(p.getUniqueId()),
+        plugin.getConfig().getIntegerList("carriage.playstyle-discount-percent"));
+  }
+
   long productPrice(Product product) {
     var shop = plugin.getConfig().getConfigurationSection("carriage.shop");
     long fallback =
@@ -420,7 +432,7 @@ public final class Carriage implements Listener, AutoCloseable {
     if (!saving.add(p.getUniqueId())) return;
     try {
       ItemStack item = make(product);
-      long fare = CarriageRules.fare(Bypass.active(p), productPrice(product));
+      long fare = CarriageRules.fare(Bypass.active(p), quoted(p, productPrice(product)));
       if (!CarriageRules.fits(p.getInventory(), item)) throw new IllegalArgumentException("carriage.no-room");
       LoveEconomy economy = null;
       if (fare > 0) {
@@ -469,7 +481,7 @@ public final class Carriage implements Listener, AutoCloseable {
     if (CarriageRules.cooling(free, System.currentTimeMillis(), cooldowns.getOrDefault(p.getUniqueId(), 0L)))
       throw new IllegalArgumentException("carriage.cooling");
     check(p, route);
-    long fare = CarriageRules.fare(free, route.price());
+    long fare = CarriageRules.fare(free, quoted(p, route.price()));
     if (fare > 0 && love.economy().filter(e -> e.has(p, fare)).isEmpty()) throw new IllegalArgumentException("carriage.no-funds");
     int warmup = free ? 0 : plugin.getConfig().getInt("carriage.rides.warmup-seconds", 3) + route.seconds();
     rides.put(p.getUniqueId(), new Ride(p, route, fare, ticks + warmup * 20L));

@@ -91,6 +91,9 @@ commands:
     aliases: [инвентарь]
   recipes:
     aliases: [recipe, crafts, рецепты]
+  craftguide:
+    aliases: [cg, крафтгайд, гайдкрафтов]
+    description: Справочник всех крафтов на верстаке
   starter:
     aliases: [startitems, старт]
   worlds:
