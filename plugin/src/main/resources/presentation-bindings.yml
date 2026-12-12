@@ -3359,6 +3359,38 @@ bindings:
   file: gui.yml
   key: profile-menu.notify
   path: menus.profile-menu-notify.title
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs-confirm-off
+  path: menus.profile-menu-dialogs.labels.profile-menu.dialogs-confirm-off
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs-confirm-on
+  path: menus.profile-menu-dialogs.labels.profile-menu.dialogs-confirm-on
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs-confirm-lore-off
+  path: menus.profile-menu-dialogs.labels.profile-menu.dialogs-confirm-lore-off
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs-confirm-lore-on
+  path: menus.profile-menu-dialogs.labels.profile-menu.dialogs-confirm-lore-on
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs-saved-off
+  path: menus.profile-menu-dialogs.labels.profile-menu.dialogs-saved-off
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs-saved-on
+  path: menus.profile-menu-dialogs.labels.profile-menu.dialogs-saved-on
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs-failed
+  path: menus.profile-menu-dialogs.labels.profile-menu.dialogs-failed
+- module: profile
+  file: gui.yml
+  key: profile-menu.dialogs
+  path: menus.profile-menu-dialogs.title
 - module: nickname
   file: gui.yml
   key: nick.head

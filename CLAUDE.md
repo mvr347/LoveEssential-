@@ -99,3 +99,8 @@
   - **Цена столбов - глифы монет** (`Waystones#coins`): значение в переменной шаблона `unparsed`, поэтому глифы подставляются в сам ШАБЛОН (`replace("<cost>", ...)`), а не в Map. Подпись над столбом (`hint`) остаётся текстом по той же причине.
   - **Пустой `waystones.traveler-ticket.itemsadder-id` в живом config.yml = умолчание `voidcore:stranger_ticket`** (Bukkit дополняет только отсутствующие ключи).
   - **Показ цены не должен ронять меню:** `Waystones#coins` ловит сбой службы валют (заглушка в интеграционном тесте бросает на `allDenominations`) и берёт стандартные номиналы.
+
+- **Выключатель диалогов NPC в настройках профиля (2026-12-12).** `PlayerProfiles`: карточка в группе «interaction», окно подтверждения `profile-menu-dialogs` (27 слотов, подтвердить/отмена, Back в настройки). Флаг в KV профиля
+  (`lovecontracts:npc-dialogs` = `off`/`on`), читается при входе (`dialogsJoin`) и зеркалится в метаданные игрока `npc_dialogs_off`, их читает LoveContracts. Пока флаг не загружен, карточка недоступна (не гадаем «включено»). Новая подпись меню = запись в `presentation-bindings.yml`.
+- **`presentation-bindings.yml`: новые записи только в секцию `bindings:` (перед `aliases:`), НЕ в конец файла.** Конец файла — секция `moves:`; запись `module/file/key/path` там даёт NPE в `Presentation.<clinit>`
+  и «Could not initialize class Presentation» во всех интеграционных тестах разом (tab, scoreboard, config). Нашлось только полным прогоном: компиляция и yaml-разбор ошибку не видят.
