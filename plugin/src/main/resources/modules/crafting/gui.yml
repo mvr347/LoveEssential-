@@ -10,6 +10,10 @@ messages:
     recipe-on: '<gold>Рецепт <dark_gray>| <green>Включён'
     recipe-off: '<gold>Рецепт <dark_gray>| <red>Выключен'
     recipes-title: <gold>Рецепты королевства
+    guide-title: <gold>Справочник крафтов
+    guide-preview: <gold>Крафт <white><id>
+    guide-source: '<dark_gray>Источник: <gray><source>'
+    guide-options: '<dark_gray>Подходит любой из <white><count><dark_gray> предметов'
     craft-editor: <gold>Рецепт <white><id>
     recipe-preview: <gold>Как создать <white><id>
     confirm-delete: <gold>Подтвердить замену или удаление

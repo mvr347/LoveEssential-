@@ -104,3 +104,9 @@
   (`lovecontracts:npc-dialogs` = `off`/`on`), читается при входе (`dialogsJoin`) и зеркалится в метаданные игрока `npc_dialogs_off`, их читает LoveContracts. Пока флаг не загружен, карточка недоступна (не гадаем «включено»). Новая подпись меню = запись в `presentation-bindings.yml`.
 - **`presentation-bindings.yml`: новые записи только в секцию `bindings:` (перед `aliases:`), НЕ в конец файла.** Конец файла — секция `moves:`; запись `module/file/key/path` там даёт NPE в `Presentation.<clinit>`
   и «Could not initialize class Presentation» во всех интеграционных тестах разом (tab, scoreboard, config). Нашлось только полным прогоном: компиляция и yaml-разбор ошибку не видят.
+
+- **`/craftguide` (2026-12-12, модуль crafting).** Справочник всех крафтов на верстаке: свои из библиотеки (`/recipes`, с правом доступа) плюс рецепты других плагинов из `Bukkit.recipeIterator()`
+  (любой namespace кроме `minecraft`, формы Shaped/Shapeless; свои `loveessential:craft_*` берутся из библиотеки, иначе были бы дубли без проверки права). Предпросмотр 3x3 берёт ПЕРВЫЙ вариант `MaterialChoice`/`ExactChoice`,
+  в лоре число вариантов; перебор вариантов не сделан. Печь, наковальня и стоячие рецепты (кузнечный стол, камнерез) не показываются: только верстак. На живом сервере не проверено.
+  **Грабля:** первая версия дала `/craftguide` алиас `guide`, а `ExtensionsIntegrationTest#newCommandsHaveRootRoutingAndGuideIsNotRegistered` прямо требует, чтобы корневой команды `guide` не было (её убрали сознательно).
+  Перед выбором алиаса искать в тестах `assertNull(plugin.getCommand(...))`: список «запрещённых» имён лежит там, а не в документации.

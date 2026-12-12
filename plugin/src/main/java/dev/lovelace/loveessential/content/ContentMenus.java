@@ -301,6 +301,11 @@ public final class ContentMenus implements Listener, AutoCloseable {
       } else throw new IllegalArgumentException("content.recipe-usage");
       return;
     }
+    if (command.equals("craftguide")) {
+      if (!plugin.module("crafting")) throw new IllegalArgumentException("errors.module-disabled");
+      guide(p, 0);
+      return;
+    }
     if (!command.equals("recipes")) throw new IllegalArgumentException("content.recipe-usage");
     if (!plugin.module("crafting")) throw new IllegalArgumentException("errors.module-disabled");
     if (args.length == 0 || args.length == 1 && args[0].equals("list")) {
@@ -349,7 +354,7 @@ public final class ContentMenus implements Listener, AutoCloseable {
 
   public List<String> suggestions(Player p, String command, String[] args) {
     String module = command.equals("starter") ? "starter" : "crafting";
-    if (!plugin.module(module)) return List.of();
+    if (!plugin.module(module) || command.equals("craftguide")) return List.of();
     if (command.equals("starter"))
       return args.length == 1
           ? (editor(p, module) ? List.of("preview", "claim", "edit") : List.of())
@@ -591,6 +596,104 @@ public final class ContentMenus implements Listener, AutoCloseable {
           e -> command(p, "recipes", new String[] {"edit", id}));
     nav(v, p, 0, 0, n -> {}, () -> list(p, 0));
     MenuStyle.open(p, v.inventory);
+  }
+
+  /**
+   * The craft guide (owner request, 2026-12-12): every craft a player can make at a workbench in one list. Crafts added with
+   * /recipes come from the library (permission respected); crafts registered by other plugins (any namespace but
+   * "minecraft") come from the live server recipe registry, so nothing has to be listed by hand.
+   */
+  private record GuideEntry(String id, String source, ItemStack result, Recipe recipe, String libraryId) {}
+
+  private List<GuideEntry> guideEntries(Player p) {
+    var out = new ArrayList<GuideEntry>();
+    for (String id : library.ids()) {
+      var c = library.craft(id).orElseThrow().value();
+      if (c.enabled() && library.allowed(p, c)) out.add(new GuideEntry(id, plugin.getName(), c.result().item(lang), null, id));
+    }
+    String own = plugin.getName().toLowerCase(Locale.ROOT);
+    for (var it = Bukkit.recipeIterator(); it.hasNext(); ) {
+      Recipe r = it.next();
+      if (!(r instanceof Keyed k) || !(r instanceof ShapedRecipe || r instanceof ShapelessRecipe)) continue;
+      var key = k.getKey();
+      if (key.getNamespace().equals(NamespacedKey.MINECRAFT_NAMESPACE)) continue;
+      // The library's own crafts are the entries above, with their permissions.
+      if (key.getNamespace().equals(own) && key.getKey().startsWith("craft_")) continue;
+      var result = r.getResult();
+      if (result == null || result.getType().isAir()) continue;
+      out.add(new GuideEntry(key.asString(), key.getNamespace(), result.clone(), r, null));
+    }
+    out.sort(Comparator.comparing(GuideEntry::source).thenComparing(GuideEntry::id));
+    return out;
+  }
+
+  public void guide(Player p, int page) {
+    var entries = guideEntries(p);
+    int actual = Math.max(0, Math.min(page, Math.max(0, (entries.size() - 1) / 21)));
+    var v = view(p, "content.guide-title", Map.of(), who -> plugin.module("crafting"));
+    int shown = Math.min(21, entries.size() - actual * 21);
+    for (int i = 0; i < shown; i++) {
+      var e = entries.get(actual * 21 + i);
+      var icon = e.result().clone();
+      var meta = icon.getItemMeta();
+      if (meta != null) {
+        meta.lore(
+            List.of(
+                lang.render("content.guide-source", Map.of("source", e.source())),
+                lang.render("gui.separator"),
+                lang.render("content.entry-help")));
+        icon.setItemMeta(meta);
+      }
+      item(v, MenuStyle.slot(i, shown), icon, click -> guidePreview(p, e, actual));
+    }
+    nav(v, p, actual, entries.size(), n -> guide(p, n), null);
+    MenuStyle.open(p, v.inventory);
+  }
+
+  private void guidePreview(Player p, GuideEntry e, int page) {
+    if (e.libraryId() != null) {
+      previewRecipe(p, e.libraryId());
+      return;
+    }
+    var v = view(p, "content.guide-preview", Map.of("id", e.id()), who -> plugin.module("crafting"));
+    var grid = new ItemStack[9];
+    boolean shapeless = e.recipe() instanceof ShapelessRecipe;
+    if (e.recipe() instanceof ShapedRecipe shaped) {
+      String[] shape = shaped.getShape();
+      for (int row = 0; row < shape.length && row < 3; row++)
+        for (int col = 0; col < shape[row].length() && col < 3; col++)
+          grid[row * 3 + col] = choiceIcon(shaped.getChoiceMap().get(shape[row].charAt(col)));
+    } else if (e.recipe() instanceof ShapelessRecipe loose) {
+      var list = loose.getChoiceList();
+      for (int i = 0; i < list.size() && i < 9; i++) grid[i] = choiceIcon(list.get(i));
+    }
+    for (int i = 0; i < 9; i++) if (grid[i] != null) item(v, GRID[i], grid[i], click -> {});
+    item(v, 24, e.result().clone(), click -> {});
+    put(v, 3, Material.CRAFTING_TABLE, shapeless ? "content.shapeless" : "content.shaped", click -> {});
+    nav(v, p, 0, 0, n -> {}, () -> guide(p, page));
+    MenuStyle.open(p, v.inventory);
+  }
+
+  /** The first option of a choice; the lore says when other items fit as well. Null for an empty cell. */
+  private ItemStack choiceIcon(RecipeChoice choice) {
+    ItemStack icon;
+    int options;
+    if (choice instanceof RecipeChoice.MaterialChoice m && !m.getChoices().isEmpty()) {
+      icon = new ItemStack(m.getChoices().getFirst());
+      options = m.getChoices().size();
+    } else if (choice instanceof RecipeChoice.ExactChoice x && !x.getChoices().isEmpty()) {
+      icon = x.getChoices().getFirst().clone();
+      options = x.getChoices().size();
+    } else return null;
+    icon.setAmount(1);
+    if (options > 1 && icon.getItemMeta() != null) {
+      var meta = icon.getItemMeta();
+      var lore = new ArrayList<Component>(meta.lore() == null ? List.of() : meta.lore());
+      lore.add(lang.render("content.guide-options", Map.of("count", String.valueOf(options))));
+      meta.lore(lore);
+      icon.setItemMeta(meta);
+    }
+    return icon;
   }
 
   private void previewKit(Player p, int page) {

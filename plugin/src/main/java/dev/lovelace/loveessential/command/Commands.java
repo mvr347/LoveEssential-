@@ -295,7 +295,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
         extensions.command(p, cmd, args);
         return true;
       }
-      if (Set.of("recipes", "starter").contains(cmd)) {
+      if (Set.of("recipes", "starter", "craftguide").contains(cmd)) {
         contentMenus.command(p, cmd, args);
         return true;
       }
