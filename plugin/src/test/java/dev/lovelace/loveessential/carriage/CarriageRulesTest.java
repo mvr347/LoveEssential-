@@ -66,4 +66,18 @@ class CarriageRulesTest {
     assertEquals(amount, total);
     assertTrue(CarriageRules.split(0, coins).isEmpty());
   }
+
+  @org.junit.jupiter.api.Test
+  void playstyleDiscountLowersTheFareButNeverBelowTen() {
+    var pct = java.util.List.of(30, 20, 10, 0, 0, 0, 0);
+    org.junit.jupiter.api.Assertions.assertEquals(70, CarriageRules.discounted(100, 0, pct));
+    org.junit.jupiter.api.Assertions.assertEquals(80, CarriageRules.discounted(100, 1, pct));
+    org.junit.jupiter.api.Assertions.assertEquals(100, CarriageRules.discounted(100, 3, pct));
+    org.junit.jupiter.api.Assertions.assertEquals(100, CarriageRules.discounted(100, 6, pct));
+    org.junit.jupiter.api.Assertions.assertEquals(100, CarriageRules.discounted(100, 9, pct), "unknown step: no discount");
+    org.junit.jupiter.api.Assertions.assertEquals(100, CarriageRules.discounted(100, 0, java.util.List.of()), "empty list: no discount");
+    org.junit.jupiter.api.Assertions.assertEquals(10, CarriageRules.discounted(100, 0, java.util.List.of(500)), "a typo cannot make a ride free");
+    org.junit.jupiter.api.Assertions.assertEquals(100, CarriageRules.discounted(100, 0, java.util.List.of(-40)));
+    org.junit.jupiter.api.Assertions.assertEquals(0, CarriageRules.discounted(0, 0, pct));
+  }
 }

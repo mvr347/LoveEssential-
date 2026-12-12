@@ -51,6 +51,17 @@ public final class CarriageRules {
     return bypassing ? 0 : Math.max(0, price);
   }
 
+  /**
+   * The price after the playstyle discount: {@code percents[level]} off for a player on that step of the playstyle scale
+   * (0 = aggressive ... 6 = kind). A level outside the list, a negative value or a list shorter than the scale means no discount
+   * for that step; the discount is capped at 90% so a typo in the config can never make a ride free.
+   */
+  public static long discounted(long price, int level, List<Integer> percents) {
+    if (price <= 0 || percents == null || level < 0 || level >= percents.size()) return Math.max(0, price);
+    int percent = Math.max(0, Math.min(90, percents.get(level) == null ? 0 : percents.get(level)));
+    return price - price * percent / 100;
+  }
+
   /** Whether the cooldown still holds; bypass lifts it. */
   public static boolean cooling(boolean bypassing, long now, long until) {
     return !bypassing && until > now;
