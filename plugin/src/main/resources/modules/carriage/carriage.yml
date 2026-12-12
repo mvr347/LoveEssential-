@@ -28,6 +28,14 @@ shop:
   coordinate-scroll-price: 8i
 messages:
   carriage:
+    info-title: <gold>Возничий
+    info-lore:
+    - <dark_gray>Перевозки и лавка
+    - ''
+    - '<dark_gray>▪ <gray>Что здесь можно:'
+    - '  <gray>Доехать до места по маршруту за плату.'
+    - '  <gray>Купить билет путника и свитки перемещения.'
+    - '  <gray>Перед поездкой нужно постоять на месте.'
     tab-routes: <gold>Маршруты
     tab-routes-lore:
     - <gray>Куда довезёт возничий.
@@ -100,6 +108,9 @@ messages:
     list-empty: <gray>Маршрутов нет.
     list-line: '<gray><id> <dark_gray>— <white><name> <dark_gray>— <white><price>'
     usage: '<gray>/lea carriage route add|remove|list|price|rename, /lea carriage npc create|bind|unbind|list'
+    usage-add: '<gray>Нужно: <white>/lea carriage route add [id] [цена] (название)</white> <dark_gray>— например <white>/lea carriage route add port 1g Старый порт</white><gray>. Точка прибытия — место, где вы стоите. Id: латиница, цифры, _ и -.'
+    usage-price: '<gray>Нужно: <white>/lea carriage route price [id] [цена]</white> <dark_gray>— например <white>/lea carriage route price port 15i</white>'
+    usage-rename: '<gray>Нужно: <white>/lea carriage route rename [id] [название]</white>'
     npc-name: Возничий
     npc-none: '<red>NPC не найден: посмотрите на него или создайте командой create.'
     npc-bound: '<green>NPC <white><id> <green>теперь возничий.'

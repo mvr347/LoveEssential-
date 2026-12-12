@@ -127,6 +127,9 @@ commands:
     aliases: [ртп]
   display:
     aliases: [оформление]
+  raminfo:
+    aliases: [память]
+    description: Память сервера и разбивка по плагинам
   calamity:
     aliases: [бедствие, беда]
   secrets:
@@ -136,6 +139,9 @@ commands:
 permissions:
   loveessential.calamities.admin:
     description: Запуск, остановка и настройка бедствий
+    default: op
+  loveessential.raminfo:
+    description: Команда /raminfo - память сервера и плагинов
     default: op
   loveessential.bypass:
     description: Режим /lea bypass - снимает лимиты, перерывы и цены LoveEssential

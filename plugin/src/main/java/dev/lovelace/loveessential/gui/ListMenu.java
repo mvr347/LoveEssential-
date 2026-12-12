@@ -61,10 +61,27 @@ public final class ListMenu implements GuiLayout {
       List<Item> items,
       int page,
       Runnable back) {
+    open(lang, player, guiId, controls, items, page, back, null);
+  }
+
+  /**
+   * Same as above, with an info head in header slot 0 ({@code header} may be null: slot 0 stays frame glass).
+   * The head is not clickable; it only describes the menu, like the NPC info head of the other Love* trade menus.
+   */
+  public static void open(
+      Lang lang,
+      Player player,
+      String guiId,
+      List<Item> controls,
+      List<Item> items,
+      int page,
+      Runnable back,
+      ItemStack header) {
     var menu = new ListMenu(guiId);
     menu.inventory =
         Bukkit.createInventory(menu, SIZE, MenuStyle.title(lang, guiId, Map.of()));
     MenuStyle.frame(menu.inventory);
+    if (header != null) menu.inventory.setItem(0, header);
     var slots = controlSlots(controls.size());
     for (int i = 0; i < slots.size() && i < controls.size(); i++)
       menu.put(slots.get(i), controls.get(i));
@@ -78,13 +95,13 @@ public final class ListMenu implements GuiLayout {
           PREVIOUS,
           new Item(
               MenuStyle.button(lang, Material.ARROW, "gui.previous", "gui.click.open"),
-              () -> ListMenu.open(lang, player, guiId, controls, items, current - 1, back)));
+              () -> ListMenu.open(lang, player, guiId, controls, items, current - 1, back, header)));
     if (current < last)
       menu.put(
           NEXT,
           new Item(
               MenuStyle.button(lang, Material.ARROW, "common.next", "gui.click.open"),
-              () -> ListMenu.open(lang, player, guiId, controls, items, current + 1, back)));
+              () -> ListMenu.open(lang, player, guiId, controls, items, current + 1, back, header)));
     if (back != null)
       menu.put(
           BACK,

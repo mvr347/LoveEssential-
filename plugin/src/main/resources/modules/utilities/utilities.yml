@@ -14,3 +14,22 @@ messages:
   bypass:
     on: '<green>Режим bypass включён: лимиты, перерывы и цены LoveEssential сняты. <gray>/lea bypass — выключить.'
     off: <gray>Режим bypass выключен.
+  raminfo:
+    usage: '<gray>Использование: <white>/raminfo</white> <dark_gray>— память сервера; <white>/raminfo plugins</white> <dark_gray>— по плагинам; <white>/raminfo plugins gc</white> <dark_gray>— то же, но сначала сборка мусора'
+    heap: '<gray>Куча JVM: <white><used> МБ <dark_gray>/ <white><committed> МБ <dark_gray>(максимум <white><max> МБ<dark_gray>) <bar> <dark_gray>(<percent>%)'
+    nonheap: '<gray>Вне кучи (метаданные классов, JIT и т.п.): <white><used> МБ <dark_gray>(выделено <white><committed> МБ<dark_gray>)'
+    gc: '<gray>Сборок мусора с запуска: <white><count> <dark_gray>— суммарно <white><seconds> с'
+    threads: '<gray>Потоков: <white><threads> <dark_gray>| <gray>загружено классов: <white><classes> <dark_gray>| <gray>плагинов: <white><plugins>'
+    hint: '<dark_gray>Разбивка по плагинам: <white>/raminfo plugins'
+    cooldown: '<yellow>Разбивку можно запрашивать не чаще раза в 30 с, подождите <white><seconds> с'
+    busy: <yellow>Разбивка уже считается, подождите.
+    wait: '<gray>Считаю по гистограмме кучи... На мгновение сервер замирает, это нормально. Подсчёт включает объекты, которые ещё не убрал сборщик мусора.'
+    wait-gc: '<gray>Сначала собираю мусор, потом считаю по гистограмме кучи... Сервер может замереть на секунду-две.'
+    failed: '<red>Не удалось получить гистограмму кучи (подробности в консоли).'
+    header: '<gold>Память по плагинам <dark_gray>(всего объектов: <white><total> МБ<dark_gray>)'
+    plugin: '<gold><plugin> <dark_gray>— <white><size> МБ <dark_gray>(<percent>%)'
+    class: '  <dark_gray>▪ <gray><name> <dark_gray>× <white><count> <dark_gray>= <white><size> МБ'
+    group-server: '<gray>Сервер и библиотеки: <white><size> МБ <dark_gray>(<percent>%)'
+    group-jdk: '<gray>JDK (строки, списки, массивы — владельца не определить): <white><size> МБ <dark_gray>(<percent>%)'
+    group-other: '<gray>Прочее: <white><size> МБ <dark_gray>(<percent>%)'
+    note: '<dark_gray>Считаются классы самих плагинов; данные внутри строк, списков и массивов относятся к JDK. Это оценка, а не точный учёт.'
