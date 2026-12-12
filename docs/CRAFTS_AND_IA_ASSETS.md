@@ -9,15 +9,15 @@
 
 | Предмет | Ключ конфига | Рекомендуемый id | Что нарисовать | Без картинки |
 |---|---|---|---|---|
-| Билет путника | LoveEssential `waystones.traveler-ticket.itemsadder-id` | `voidcore:traveler_ticket` | бумажный билет с печатью | PAPER |
+| Билет путника | LoveEssential `waystones.traveler-ticket.itemsadder-id` | `voidcore:stranger_ticket` | бумажный билет с печатью | PAPER |
 | Свиток телепортации | LoveTweaks `teleport-scroll.item.itemsadder-item` | `voidcore:teleport_scroll` | свиток | PAPER |
 | Свиток по координатам | LoveTweaks `…coordinate…itemsadder-item` (сейчас `voidcore:coord_teleport_scroll`) | `voidcore:coord_teleport_scroll` | свиток с компасной печатью | PAPER |
 | Зелье очищения | LoveTweaks `purification…itemsadder-item` (пусто) | `voidcore:purification_potion` | флакон | ванильное зелье |
-| Зелье адаптации I | LoveBrew `recipes.yml` `itemsadder_id` (уже стоит) | `voidcore:adaptation_elixir` | флакон | ванильное зелье |
-| Усиленное зелье адаптации II | LoveBrew `recipes.yml` (уже стоит) | `voidcore:adaptation_elixir_ii` | тот же флакон, ярче | ванильное зелье |
-| Свитки рецептов по ступеням | LoveBrew `itemsadder.recipe_scroll_basic / _good / _secret` (пусто = общий `lovebrew:recipe_scroll`) | `lovebrew:recipe_scroll_basic`, `_good`, `_secret` | три цвета печати | общий свиток |
-| Гильдейский щит | LoveClans `diplomacy.guild-shield.itemsadder-id` | `voidcore:guild_shield` | щит с гербом | SHIELD |
-| Печать переноса столицы | LoveClans `clans.capital.relocation-seal.itemsadder-id` | `voidcore:relocation_seal` | сургучная печать | PAPER |
+| Зелье адаптации I | LoveBrew `recipes.yml` `itemsadder_id` (уже стоит) | `voidcore:adaptation_posion` | флакон | ванильное зелье |
+| Усиленное зелье адаптации II | LoveBrew `recipes.yml` (уже стоит) | `voidcore:adaptation_posion_2` | тот же флакон, ярче | ванильное зелье |
+| Свитки рецептов по ступеням | LoveBrew `itemsadder.recipe_scroll_basic / _good / _secret` (пусто = общий `lovebrew:recipe_scroll`) | `voidcore:basic_recipe`, `voidcore:good_recipe`, `voidcore:secret_recipe` | три цвета печати | общий свиток |
+| Эмблема гильдии (бывший Гильдейский щит) | LoveClans `diplomacy.guild-shield.itemsadder-id` | `voidcore:guild_shield_emblem` | щит с гербом | SHIELD |
+| Знамя переноса столицы (бывшая печать) | LoveClans `clans.capital.relocation-seal.itemsadder-id` | `voidcore:transport_flag` | сургучная печать | PAPER |
 | Горячий метеорит (блок) | LoveEssential `calamities.events` `hot-itemsadder-id` | `voidcore:meteor_hot` | тёмный камень с раскалёнными жилами | MAGMA_BLOCK |
 | Остывший метеорит (блок) | `cooled-itemsadder-id` | `voidcore:meteor_cooled` | тёмный камень с остывшими прожилками | OBSIDIAN |
 | Дно трещины (блок) | `floor-itemsadder-id` | `voidcore:rift_floor` | чёрная порода с красным свечением | ванильный блок |
@@ -60,3 +60,17 @@
 ## 4. Найдено при сборке этого документа
 
 - LoveTweaks: в конфиге свитка телепортации `itemsadder-item: 'voidcore'` — это только пространство имён, а не id предмета. Скорее всего это ошибка настройки, и ключ нужно заменить на `voidcore:teleport_scroll` либо очистить.
+
+## Файлы текстур, названные владельцем (2026-12-12)
+
+| Файл | IA-id | Предмет |
+|---|---|---|
+| `adaptation_posion.png` | `voidcore:adaptation_posion` | Зелье адаптации I |
+| `adaptation_posion_2.png` | `voidcore:adaptation_posion_2` | Усиленное зелье адаптации II |
+| `revive_poison.png` | `voidcore:revive_poison` | Эликсир подъёма |
+| `basic_recipe.png` / `good_recipe.png` / `secret_recipe.png` | `voidcore:basic_recipe` / `good_recipe` / `secret_recipe` | Свитки рецептов по ступеням |
+| `stranger_ticket.png` | `voidcore:stranger_ticket` | Билет путника |
+| `guild_shield_emblem.png` | `voidcore:guild_shield_emblem` | Эмблема гильдии |
+| `transport_flag.png` | `voidcore:transport_flag` | Знамя переноса столицы (материал IA-предмета НЕ баннер: его можно поставить блоком) |
+
+Пространство имён `voidcore` — допущение (владелец назвал только файлы). Значения в уже лежащих на сервере `config.yml` не меняются сами: проставить вручную.

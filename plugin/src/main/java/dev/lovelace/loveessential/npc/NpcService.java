@@ -1192,6 +1192,9 @@ public final class NpcService implements Listener, AutoCloseable {
 
   private static boolean passable(org.bukkit.block.Block block, NpcDefinition n) {
     if (block.getType() == Material.WATER) return !n.flag("avoid-water", true);
+    // A cushion or a straw bed is what the NPC sits or lies on: a player standing on one has feet inside that block, and the
+    // block has a collision shape, so without this the spawn check refused the point and the NPC moved "here" was never spawned.
+    if (NpcPose.forBlock(block.getType().name()) != NpcPose.Kind.STAND) return true;
     return block.isPassable()
         || n.flag("can-open-doors", false)
             && block.getBlockData() instanceof org.bukkit.block.data.type.Door;

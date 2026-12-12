@@ -71,7 +71,12 @@ messages:
     permission: <gold>Право доступа (пусто — всем)
     unlink: <red>Отключить направление
     usage: '<yellow>/waystone <gray>— открыть ближайший столб; для администратора:
-      create, edit [номер] или models'
+      create, edit [номер], models, open|close [игрок] [номер|all]'
+    open-usage: '<gray>Нужно: <white>/waystone open|close [игрок] [номер или all]</white> <dark_gray>— открыть столб игроку или сбросить его открытость'
+    player-missing: <red>Игрок не найден (офлайн-игрок должен уже играть здесь).
+    seen-not-loaded: <red>Данные игрока ещё загружаются, повторите через пару секунд.
+    opened-for: '<green>Игроку <white><player> <green>открыто столбов: <white><count> <dark_gray>(<what>)'
+    closed-for: '<yellow>У игрока <white><player> <yellow>сброшена открытость столбов: <white><count> <dark_gray>(<what>)'
     invalid: <red>Проверьте название, цену и время. Максимум 32 направления.
     blocked: '<red>Сейчас путешествовать нельзя: проверьте бой, авторизацию, раненое
       состояние или пассажиров.'
@@ -133,7 +138,7 @@ messages:
 # узнаётся билет именно по ней, а не по внешности). consume-per-trip: false - билет постоянный (решение по умолчанию,
 # владелец может сменить); true - каждый удачный переход тратит один билет, неудачный возвращает его.
 traveler-ticket:
-  itemsadder-id: ''
+  itemsadder-id: 'voidcore:stranger_ticket'
   consume-per-trip: false
 max-concurrent: 8
 # 2026-12-08: затемнение экрана при переходе между столбами. Ваниль-эффект «Слепота» не требует ресурспака; 30 тиков (1,5 с) хватает,

@@ -786,6 +786,8 @@ public final class Waystones implements Listener, AutoCloseable {
       staff(p);
       if (Set.of("models", "модели").contains(args[0])) modelMenu(p, 0);
       else if (Set.of("create", "создать").contains(args[0])) create(p);
+      else if (Set.of("open", "открыть", "close", "закрыть").contains(args[0].toLowerCase(java.util.Locale.ROOT)))
+        changeOpened(p, args, Set.of("open", "открыть").contains(args[0].toLowerCase(java.util.Locale.ROOT)));
       else if (Set.of("edit", "изменить", "меню").contains(args[0])) {
         if (args.length == 1) list(p, 0);
         else editor(p, byNumber(args[1]));
@@ -803,11 +805,64 @@ public final class Waystones implements Listener, AutoCloseable {
     use(p, closest.id());
   }
 
+  /**
+   * {@code /waystone open|close <player> <number|all>} (2026-12-12): opens a stone for a player or takes the opening back, as if they
+   * had never found it. Works for an online player (the loaded set is changed and the labels refresh) and for an offline one (the saved
+   * set is read, changed and written back). Administrators only; "always open" stones stay open whatever the set says.
+   */
+  private void changeOpened(Player admin, String[] args, boolean open) {
+    if (args.length < 3) throw new IllegalArgumentException("waystones.open-usage");
+    boolean everything = Set.of("all", "все").contains(args[2].toLowerCase(java.util.Locale.ROOT));
+    Set<String> ids =
+        everything ? all().stream().map(Waystone::id).collect(java.util.stream.Collectors.toSet()) : Set.of(byNumber(args[2]));
+    var online = Bukkit.getPlayerExact(args[1]);
+    OfflinePlayer target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[1]);
+    if (target == null || online == null && !target.hasPlayedBefore())
+      throw new IllegalArgumentException("waystones.player-missing");
+    var name = target.getName() == null ? args[1] : target.getName();
+    var values = Map.of("player", name, "count", Integer.toString(ids.size()), "what", everything ? "все" : args[2]);
+    if (online != null) {
+      var set = seen.get(online.getUniqueId());
+      if (set == null) throw new IllegalArgumentException("waystones.seen-not-loaded");
+      if (open) set.addAll(ids);
+      else set.removeAll(ids);
+      persistSeen(online.getUniqueId(), set);
+      refreshLabels(online);
+      lang.send(admin, open ? "waystones.opened-for" : "waystones.closed-for", values);
+      return;
+    }
+    UUID id = target.getUniqueId();
+    store
+        .profile(id, "waystones-seen")
+        .whenComplete(
+            (value, error) ->
+                main.execute(
+                    () -> {
+                      if (error != null) {
+                        lang.send(admin, "errors.storage");
+                        return;
+                      }
+                      var set = new HashSet<String>();
+                      value.ifPresent(csv -> { for (String part : csv.split(",")) if (!part.isBlank()) set.add(part.trim()); });
+                      if (open) set.addAll(ids);
+                      else set.removeAll(ids);
+                      persistSeen(id, set);
+                      lang.send(admin, open ? "waystones.opened-for" : "waystones.closed-for", values);
+                    }));
+  }
+
   public List<String> suggestions(Player p, String[] args) {
     if (!admin(p)) return args.length <= 1 ? List.of("cancel", "отмена") : List.of();
     if (args.length <= 1)
       return List.of(
-          "create", "создать", "edit", "изменить", "models", "модели", "cancel", "отмена");
+          "create", "создать", "edit", "изменить", "models", "модели", "open", "close", "cancel", "отмена");
+    if (args.length == 2 && Set.of("open", "close", "открыть", "закрыть").contains(args[0].toLowerCase(java.util.Locale.ROOT)))
+      return Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
+    if (args.length == 3 && Set.of("open", "close", "открыть", "закрыть").contains(args[0].toLowerCase(java.util.Locale.ROOT))) {
+      var out = new ArrayList<String>(numbers.values().stream().sorted().map(String::valueOf).toList());
+      out.add("all");
+      return out;
+    }
     if (args.length == 2 && Set.of("edit", "изменить").contains(args[0]))
       return numbers.values().stream().sorted().map(String::valueOf).toList();
     return List.of();

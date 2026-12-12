@@ -20,6 +20,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
   private final Extensions extensions;
   private final MainThread main;
   private final Lang lang;
+  private final RamInfo ramInfo;
   private final SqliteStore store;
   private final NpcService npcs;
   private final NpcWizard wizard;
@@ -55,6 +56,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
     this.plugin = plugin;
     this.main = main;
     this.lang = lang;
+    this.ramInfo = new RamInfo(plugin, lang, main);
     this.store = store;
     this.npcs = npcs;
     this.npcSelection = new NpcCommandSelection(plugin, npcs);
@@ -269,6 +271,10 @@ public final class Commands implements CommandExecutor, TabCompleter {
             lang.send(sender, "help.overview");
           }
         }
+        return true;
+      }
+      if (cmd.equals("raminfo")) {
+        ramInfo.command(sender, args);
         return true;
       }
       if (cmd.equals("worlds") && !(sender instanceof Player)) {
@@ -1212,6 +1218,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
   public List<String> onTabComplete(
       CommandSender sender, Command cmd, String alias, String[] args) {
     if (!plugin.ready()) return List.of();
+    if (cmd.getName().equals("raminfo")) return sender.hasPermission("loveessential.raminfo") ? ramInfo.suggestions(args) : List.of();
     var candidates =
         cmd.getName().equals("worlds") && !(sender instanceof Player)
             ? args.length <= 1 ? List.of("enable", "disable", "portals", "status")

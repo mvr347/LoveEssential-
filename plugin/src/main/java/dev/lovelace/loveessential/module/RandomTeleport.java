@@ -208,8 +208,10 @@ public final class RandomTeleport implements Listener, AutoCloseable {
     session.point = point;
     session.start = p.getLocation();
     session.warming = true;
-    session.due = ticks + (long) warmupSeconds() * TICKS_PER_SECOND;
-    effectsStart(p, warmupSeconds());
+    // /lea bypass lifts the warmup too (owner, 2026-12-12: the bypass did nothing visible on /rtp): the move happens on the next tick.
+    int warmup = Bypass.active(p) ? 0 : warmupSeconds();
+    session.due = ticks + (long) warmup * TICKS_PER_SECOND;
+    if (warmup > 0) effectsStart(p, warmup);
   }
 
   // ------------------------------------------------------------------ session events

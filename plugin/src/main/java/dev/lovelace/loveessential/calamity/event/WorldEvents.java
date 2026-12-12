@@ -1658,6 +1658,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     }
     lang.send(sender, "calamity.events-started", Map.of("kind", kind, "flavour", flavour.name().toLowerCase(Locale.ROOT), "id", ev.id,
         "x", Integer.toString(ev.x), "z", Integer.toString(ev.z)));
+    long warnMs = ev instanceof Meteor m ? m.warnMs : ((Rift) ev).warnMs;
+    if (warnMs > 0) lang.send(sender, "calamity.events-warned", Map.of("seconds", Long.toString(warnMs / 1000)));
   }
 
   /** Ends every event (of one kind, or all) and puts the world back. */
@@ -1678,6 +1680,26 @@ public final class WorldEvents implements Listener, AutoCloseable {
       lang.send(sender, "calamity.events-line", Map.of(
           "kind", ev.kind(), "flavour", ev.flavour.name().toLowerCase(Locale.ROOT), "stage", ev.stageName(), "id", ev.id,
           "age", Long.toString(ev.age / 1000), "x", Integer.toString(ev.x), "z", Integer.toString(ev.z), "world", ev.world.getName()));
+    for (Ev ev : all) {
+      String why = waitingReason(ev);
+      if (why != null) lang.send(sender, "calamity.events-wait", Map.of("id", ev.id, "why", lang.text("calamity.wait-" + why)));
+    }
+  }
+
+  /**
+   * Why an event is still "incoming" (2026-12-12: an owner saw "incoming" and nothing else, with no way to tell a normal warning
+   * from a stuck event). Null when it is not waiting. The warning is the normal wait of a loud event started without {@code now};
+   * the other two reasons are the guards of {@link #advance(Meteor, long, List)}.
+   */
+  private String waitingReason(Ev ev) {
+    boolean incoming = ev instanceof Meteor m ? m.stage == MeteorStage.INCOMING : ev instanceof Rift r && r.stage == RiftStage.INCOMING;
+    if (!incoming) return null;
+    long warnMs = ev instanceof Meteor m ? m.warnMs : ((Rift) ev).warnMs;
+    boolean armed = ev instanceof Meteor m ? m.armed : ((Rift) ev).armed;
+    if (!armed) return "plan";
+    if (ev.age < warnMs) return "warning";
+    if (!siteLoaded(ev)) return "chunks";
+    return null;
   }
 
   // ---------------------------------------------------------------- read access

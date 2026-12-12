@@ -46,6 +46,9 @@ import org.bukkit.scheduler.BukkitTask;
  * prices and waits; the safety checks stay.
  */
 public final class Carriage implements Listener, AutoCloseable {
+  /** Same info-head texture as the commissioner and the other trade NPC menus (checked: 200 on textures.minecraft.net). */
+  private static final String NPC_HEADER_TEXTURE = "badc048a7ce78f7dad72a07da27d85c0916881e5522eeed1e3daf217a38c1a";
+
   static final String ROUTE = "carriage-route", NPC = "carriage-npc", REFUND = "carriage-refund";
   private static final MiniMessage MINI = MiniMessage.miniMessage();
 
@@ -187,6 +190,10 @@ public final class Carriage implements Listener, AutoCloseable {
     Bukkit.getPluginManager().registerEvents(this, plugin);
     hook = npcs.interaction("loveessential:carriage", 100, (p, n) -> interact(p, n));
     task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 5, 5);
+    // NPCs bound before the role tag existed get it once the NPC service has loaded its definitions.
+    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+      for (String id : List.copyOf(bound.keySet())) retag(id, true, "carriage");
+    }, 100L);
   }
 
   @Override
@@ -262,7 +269,12 @@ public final class Carriage implements Listener, AutoCloseable {
         List.of(
             tabButton(p, Tab.ROUTES, tab, Material.COMPASS, "carriage.tab-routes", "carriage.tab-routes-lore"),
             tabButton(p, Tab.SHOP, tab, Material.EMERALD, "carriage.tab-shop", "carriage.tab-shop-lore"));
-    ListMenu.open(lang, p, "carriage.menu", controls, tab == Tab.ROUTES ? routeItems(p) : shopItems(p), page, null);
+    var header =
+        MenuStyle.head(
+            NPC_HEADER_TEXTURE,
+            lang.render("carriage.info-title"),
+            lang.lines("carriage.info-lore").stream().map(l -> lang.renderText(l, Map.of())).toList());
+    ListMenu.open(lang, p, "carriage.menu", controls, tab == Tab.ROUTES ? routeItems(p) : shopItems(p), page, null, header);
   }
 
   private ListMenu.Item tabButton(Player p, Tab self, Tab current, Material icon, String title, String lore) {
@@ -665,7 +677,7 @@ public final class Carriage implements Listener, AutoCloseable {
       }
       case "add", "добавить" -> {
         var p = player(sender);
-        if (args.length < 3) throw new IllegalArgumentException("carriage.usage");
+        if (args.length < 3) throw new IllegalArgumentException("carriage.usage-add");
         String id = args[1].toLowerCase(Locale.ROOT);
         if (!CarriageRules.validId(id)) throw new IllegalArgumentException("carriage.bad-id");
         if (routes.containsKey(id)) throw new IllegalArgumentException("carriage.route-exists");
@@ -693,12 +705,12 @@ public final class Carriage implements Listener, AutoCloseable {
       }
       case "price", "цена" -> {
         var doc = existing(args);
-        if (args.length < 3) throw new IllegalArgumentException("carriage.usage");
+        if (args.length < 3) throw new IllegalArgumentException("carriage.usage-price");
         save(sender, doc.value().withPrice(CarriageRules.parsePrice(args[2], denominations())), doc.revision(), "carriage.route-priced");
       }
       case "rename", "переименовать" -> {
         var doc = existing(args);
-        if (args.length < 3) throw new IllegalArgumentException("carriage.usage");
+        if (args.length < 3) throw new IllegalArgumentException("carriage.usage-rename");
         save(sender, doc.value().withName(CarriageRules.cleanName(Arrays.copyOfRange(args, 2, args.length))), doc.revision(), "carriage.route-renamed");
       }
       default -> lang.send(sender, "carriage.usage");
@@ -776,6 +788,7 @@ public final class Carriage implements Listener, AutoCloseable {
                           if (error != null) lang.error(sender, error);
                           else {
                             bound.remove(id);
+                            retag(id, false, actor(sender));
                             lang.send(sender, "carriage.npc-unbound", Map.of("id", id));
                           }
                         }));
@@ -786,6 +799,24 @@ public final class Carriage implements Listener, AutoCloseable {
       }
       default -> lang.send(sender, "carriage.usage");
     }
+  }
+
+  /** Owner tag that lets the dialog window of LoveContracts recognise a carriage NPC (@tag:carriage-role=carriage). */
+  private static final String ROLE_TAG = "tag.carriage-role";
+
+  /** Sets or clears the role tag of an NPC; does nothing when it is already right. Main thread. */
+  private void retag(String npcId, boolean on, String actor) {
+    npcs.get(npcId)
+        .ifPresent(
+            definition -> {
+              if (on == "carriage".equals(definition.option(ROLE_TAG, ""))) return;
+              npcs.save(definition.withSetting(ROLE_TAG, on ? "carriage" : null), definition.revision(), actor)
+                  .exceptionally(
+                      error -> {
+                        plugin.getLogger().warning("carriage: role tag of " + npcId + " not saved: " + error);
+                        return null;
+                      });
+            });
   }
 
   private void bind(CommandSender sender, String npcId) {
@@ -802,6 +833,7 @@ public final class Carriage implements Listener, AutoCloseable {
                         return;
                       }
                       bound.put(npcId, new SqliteStore.Document<>(npcId, rev, new Binding(npcId)));
+                      retag(npcId, true, actor(sender));
                       lang.send(sender, "carriage.npc-bound", Map.of("id", npcId));
                     }));
   }
