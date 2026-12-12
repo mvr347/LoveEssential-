@@ -384,6 +384,35 @@ menus:
         - <dark_gray><st>─────────────────────</st>
         - <green>ЛКМ <dark_gray>— <gray>открыть статистику игрока
         offline-feedback: <gray>Для оценки репутации игрок должен быть в сети.
+  profile-menu-dialogs:
+    size: 27
+    title: <gold>Диалоги с NPC
+    labels:
+      profile-menu:
+        dialogs-confirm-off: '<red>Выключить диалоги <dark_gray>| <gray>подтвердить'
+        dialogs-confirm-on: '<green>Включить диалоги <dark_gray>| <gray>подтвердить'
+        dialogs-confirm-lore-off:
+        - '<dark_gray>Диалоги с NPC'
+        - ''
+        - '<dark_gray>▪ <gray>Что изменится:'
+        - '  <gray>Клик по NPC сразу откроет меню, как раньше.'
+        - '  <red>✕ <gray>Личные квесты, игры и беседы недоступны.'
+        - '  <green>✓ <gray>Обычные квесты и задания работают.'
+        - ''
+        - '<dark_gray><st>─────────────────────</st>'
+        - '<green>ЛКМ <dark_gray>— <gray>выключить диалоги'
+        dialogs-confirm-lore-on:
+        - '<dark_gray>Диалоги с NPC'
+        - ''
+        - '<dark_gray>▪ <gray>Что изменится:'
+        - '  <gray>NPC снова заговорят с вами в окне диалога.'
+        - '  <green>✓ <gray>Личные квесты, игры и беседы доступны.'
+        - ''
+        - '<dark_gray><st>─────────────────────</st>'
+        - '<green>ЛКМ <dark_gray>— <gray>включить диалоги'
+        dialogs-saved-off: '<gray>Диалоги с NPC <red>выключены<gray>: клик по NPC открывает обычное меню.'
+        dialogs-saved-on: '<gray>Диалоги с NPC <green>включены<gray>.'
+        dialogs-failed: '<red>Не удалось сохранить настройку диалогов.'
   profile-menu-notify:
     size: 27
     title: <gold>Каналы уведомлений

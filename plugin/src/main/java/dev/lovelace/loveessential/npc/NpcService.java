@@ -1066,6 +1066,8 @@ public final class NpcService implements Listener, AutoCloseable {
     else if (cell.y() < current.getY()
         && (proposed.getBlockX() != cell.x() || proposed.getBlockZ() != cell.z()))
       proposed.setY(current.getY());
+    double lift = lowHeight(proposed.getBlock());
+    if (lift > 0) proposed.setY(proposed.getBlockY() + lift); // stand on the carpet/slab/step, not inside it
     if (safe(n, proposed) && territory(n, proposed)) {
       openDoor(proposed.getBlock(), n);
       openDoor(proposed.clone().add(0, 1, 0).getBlock(), n);
@@ -1195,9 +1197,24 @@ public final class NpcService implements Listener, AutoCloseable {
     // A cushion or a straw bed is what the NPC sits or lies on: a player standing on one has feet inside that block, and the
     // block has a collision shape, so without this the spawn check refused the point and the NPC moved "here" was never spawned.
     if (NpcPose.forBlock(block.getType().name()) != NpcPose.Kind.STAND) return true;
+    // Carpets, paths, slabs, snow layers and stairs have a collision shape but are walked ON, not blocked by: the NPC's feet
+    // are inside such a cell (a point saved while standing on a carpet is in the carpet's cell).
+    if (!block.isPassable() && lowHeight(block) >= 0) return true;
     return block.isPassable()
         || n.flag("can-open-doors", false)
             && block.getBlockData() instanceof org.bukkit.block.data.type.Door;
+  }
+
+  /**
+   * Height of the surface an NPC stands on inside a partial block (carpet 0.0625, slab 0.5, path 0.9375), 0.5 for stairs
+   * (their lower step), 0 for passable blocks and -1 for anything that really blocks (full cubes, fences, walls).
+   */
+  static double lowHeight(org.bukkit.block.Block block) {
+    if (block.isPassable()) return 0;
+    if (block.getBlockData() instanceof org.bukkit.block.data.type.Stairs) return .5;
+    double top = 0;
+    for (var box : block.getCollisionShape().getBoundingBoxes()) top = Math.max(top, box.getMaxY());
+    return top > 0 && top <= .9375 + 1e-4 ? top : -1;
   }
 
   private static void openDoor(org.bukkit.block.Block block, NpcDefinition n) {

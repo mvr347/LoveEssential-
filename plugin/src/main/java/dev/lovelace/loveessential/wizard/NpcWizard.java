@@ -1112,11 +1112,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
                     () -> {
                       w.busy = false;
                       if (error != null) {
-                        lang.send(
-                            p,
-                            root(error) instanceof SqliteStore.Conflict
-                                ? "errors.conflict"
-                                : "errors.storage");
+                        publishError(p, error);
                         return;
                       }
                       w.draft = w.draft.npc(saved);
@@ -1149,6 +1145,25 @@ public final class NpcWizard implements Listener, AutoCloseable {
     var settings = new java.util.HashMap<>(n.settings());
     settings.keySet().removeIf(key -> key.startsWith("tag."));
     return n.withSettings(settings).revision(0);
+  }
+
+  /**
+   * Why a publish failed. A validation failure used to be shown as "could not save data, check the log" with nothing in the
+   * log (a route copied to an NPC in another world, an unknown condition type...), so the real reason is named now and
+   * every other failure is logged with its stack trace.
+   */
+  private void publishError(Player p, Throwable error) {
+    Throwable cause = root(error);
+    if (cause instanceof SqliteStore.Conflict) {
+      lang.send(p, "errors.conflict");
+    } else if (cause instanceof IllegalArgumentException
+        && cause.getMessage() != null
+        && cause.getMessage().startsWith("validation.")) {
+      lang.send(p, cause.getMessage());
+    } else {
+      plugin.getLogger().log(java.util.logging.Level.WARNING, "NPC publish failed", error);
+      lang.send(p, "errors.storage");
+    }
   }
 
   private static Throwable root(Throwable e) {

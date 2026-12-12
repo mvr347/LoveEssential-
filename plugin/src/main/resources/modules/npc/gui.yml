@@ -524,6 +524,9 @@ messages:
     overview: <gold>LoveEssential <dark_gray>· <gray>/lea help — доступные команды
     npc-commands:
     - <gold>NPC <dark_gray>· <gray>[номер] можно не указывать: берётся выбранный NPC или тот, на кого вы смотрите
+    - <gold>Маршрут и время
+    - <gray>/npc route add [x y z] | list | clear | mode <режим> | test [номер] — маршрут без мастера, test показывает проход
+    - <gray>/npc hours <с> <до> [номер] | off — NPC работает только в эти игровые часы (6 — рассвет)
     - <gold>Поиск
     - <gray>/npc list [все|вкл|выкл|рядом [радиус]|мир <имя>] [страница] — список в чате; /npc list без параметров открывает меню
     - <gray>/npc near [радиус] — NPC поблизости, ближайшие первыми
@@ -620,6 +623,13 @@ messages:
     list-empty: '<yellow>Подходящих NPC нет.'
     teleported: '<green>Вы рядом с NPC №<id>.'
     moved: '<green>NPC перемещён на ваше место.'
+    # 2026-12-12: маршрут и часы работы командами (без мастера). Значения с двоеточием - только в кавычках.
+    route-test: '<green>Показан тестовый проход (20 с), точек: <count>. Действия в точках не выполняются.'
+    route-list: '<gold>Маршрут: <white><count></white> точек, режим <white><mode></white>'
+    route-point: '<gray><index>. <white><x> <y> <z>'
+    route-saved: '<green>Маршрут сохранён.'
+    hours-set: '<green>NPC работает только в указанные часы, в остальное время он не отвечает.'
+    hours-off: '<green>Ограничение по часам снято.'
     # 2026-11-30: несколько мест NPC по времени суток (/npc place). Часы игровые: 6 — рассвет, 12 — полдень, 18 — закат, 0 — полночь.
     place-added: '<green>Место добавлено: NPC будет стоять здесь в указанные часы. <gray>Список: /npc place list'
     place-removed: '<green>Место убрано.'

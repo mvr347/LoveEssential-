@@ -655,8 +655,119 @@ public final class Commands implements CommandExecutor, TabCompleter {
         boolean value = Set.of("enable", "включить").contains(op);
         npcUpdated(p, npcs.save(n.withEnabled(value), n.revision(), p.getUniqueId().toString()));
       }
+      case "route", "маршрут" -> npcRoute(p, args);
+      case "hours", "часы" -> npcHours(p, args);
       default -> lang.send(p, "help.npc-commands");
     }
+  }
+
+  /**
+   * {@code /npc route <add [x y z]|list|clear|mode <режим>|test> [NPC]}: route editing without opening the editor. It saves the
+   * published NPC (revision-checked like every save), so a route can be built from the console-free chat alone.
+   */
+  private void npcRoute(Player p, String[] args) {
+    permission(p, "path");
+    if (args.length < 2) {
+      usage(p, "/npc route <add [x y z]|list|clear|mode <ONCE|LOOP|RANDOM|PING_PONG>|test> [NPC]");
+      return;
+    }
+    String sub = args[1].toLowerCase(Locale.ROOT);
+    boolean coords = sub.equals("add") && args.length >= 5;
+    int npcArg = coords ? 5 : sub.equals("mode") ? 3 : 2;
+    var n = npcSelection.target(p, args.length > npcArg ? args[npcArg] : null);
+    var route = n.route();
+    var points = new ArrayList<>(route.points());
+    switch (sub) {
+      case "test" -> {
+        npcs.preview(p, n);
+        lang.send(p, "npc.route-test", Map.of("count", Integer.toString(points.size())));
+        return;
+      }
+      case "list" -> {
+        lang.send(p, "npc.route-list", Map.of("count", Integer.toString(points.size()), "mode", route.mode().name()));
+        for (int i = 0; i < points.size(); i++) {
+          var loc = points.get(i).position();
+          lang.send(p, "npc.route-point", Map.of("index", Integer.toString(i + 1),
+              "x", String.format(Locale.ROOT, "%.1f", loc.x()), "y", String.format(Locale.ROOT, "%.1f", loc.y()),
+              "z", String.format(Locale.ROOT, "%.1f", loc.z())));
+        }
+        return;
+      }
+      case "clear" -> points.clear();
+      case "mode" -> {
+        if (args.length < 3) {
+          usage(p, "/npc route mode <ONCE|LOOP|RANDOM|PING_PONG> [NPC]");
+          return;
+        }
+        try {
+          route = new Route(Route.Mode.valueOf(args[2].toUpperCase(Locale.ROOT)), points);
+        } catch (IllegalArgumentException bad) {
+          usage(p, "/npc route mode <ONCE|LOOP|RANDOM|PING_PONG> [NPC]");
+          return;
+        }
+      }
+      case "add" -> {
+        Location at = p.getLocation();
+        if (coords) {
+          try {
+            at = new Location(p.getWorld(), Double.parseDouble(args[2]), Double.parseDouble(args[3]), Double.parseDouble(args[4]));
+          } catch (NumberFormatException bad) {
+            usage(p, "/npc route add <x> <y> <z> [NPC]");
+            return;
+          }
+        }
+        if (!love.territorialAccess(p, at)) throw new IllegalArgumentException("errors.territory");
+        if (points.size() >= plugin.getConfig().getInt("npc.max-route-points", 128)) throw new IllegalArgumentException("validation.points");
+        // A route point lives in the NPC's own world (the validator refuses transitions), so a point elsewhere is refused up front.
+        if (!p.getWorld().getUID().equals(n.spawn().world())) throw new IllegalArgumentException("validation.world-transition");
+        points.add(new Route.Point(Position.of(at), 20, 1, .5, Condition.always(), List.of()));
+      }
+      default -> {
+        usage(p, "/npc route <add [x y z]|list|clear|mode <режим>|test> [NPC]");
+        return;
+      }
+    }
+    var saved = n.withRoute(sub.equals("mode") ? route : new Route(route.mode(), points));
+    complete(p, npcs.save(saved, n.revision(), p.getUniqueId().toString()), "npc.route-saved");
+  }
+
+  /**
+   * {@code /npc hours <с> <до>|off [NPC]}: the NPC works only between two game-clock hours (0-24, 6 is sunrise). Outside the window it
+   * does not answer (the same "enabled-hours" setting the editor has, but in hours instead of raw ticks).
+   */
+  private void npcHours(Player p, String[] args) {
+    permission(p, "publish");
+    if (args.length < 2) {
+      usage(p, "/npc hours <с> <до> [NPC] | /npc hours off [NPC]");
+      return;
+    }
+    boolean off = args[1].equalsIgnoreCase("off") || args[1].equalsIgnoreCase("выкл");
+    if (off) {
+      var n = npcSelection.target(p, args.length > 2 ? args[2] : null);
+      complete(p, npcs.save(n.withSetting("enabled-hours", "false"), n.revision(), p.getUniqueId().toString()), "npc.hours-off");
+      return;
+    }
+    if (args.length < 3) {
+      usage(p, "/npc hours <с> <до> [NPC]");
+      return;
+    }
+    int from, to;
+    try {
+      from = Integer.parseInt(args[1]);
+      to = Integer.parseInt(args[2]);
+    } catch (NumberFormatException bad) {
+      usage(p, "/npc hours <с> <до> [NPC]");
+      return;
+    }
+    if (from < 0 || from > 24 || to < 0 || to > 24 || from == to) {
+      usage(p, "/npc hours <с> <до> (0-24, разные)");
+      return;
+    }
+    var n = npcSelection.target(p, args.length > 3 ? args[3] : null);
+    var saved = n.withSetting("enabled-hours", "true")
+        .withSetting("hour-from", Integer.toString(NpcHours.toTick(from)))
+        .withSetting("hour-to", Integer.toString(NpcHours.toTick(to) - 1 < 0 ? 23999 : NpcHours.toTick(to) - 1));
+    complete(p, npcs.save(saved, n.revision(), p.getUniqueId().toString()), "npc.hours-set");
   }
 
   private void npcMoveHere(Player p, NpcDefinition n) {

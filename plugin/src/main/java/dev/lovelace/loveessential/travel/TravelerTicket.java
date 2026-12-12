@@ -87,7 +87,9 @@ public final class TravelerTicket {
 
   /** A new ticket. Main thread: the ItemsAdder lookup reads the live registry. Empty id in the config means plain paper. */
   public ItemStack create(int amount) {
+    // A blank value kept from an older config.yml must not hide the default texture (Bukkit defaults fill only absent keys).
     String id = plugin.getConfig().getString("waystones.traveler-ticket.itemsadder-id", "");
+    if (id == null || id.isBlank()) id = "voidcore:stranger_ticket";
     var item = ItemsAdderItems.find(id).orElseGet(() -> new ItemStack(Material.PAPER));
     item.setAmount(Math.max(1, Math.min(amount, item.getMaxStackSize())));
     var meta = item.getItemMeta();

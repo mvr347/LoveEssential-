@@ -49,10 +49,15 @@ messages:
     tab-here-lore:
     - <gray>Эта вкладка открыта.
     route-title: <gold><name>
+    # 2026-12-12: описание (если задано владельцем) идёт строкой выше, затем мир, расстояние, цена и время прибытия.
+    route-description: '<dark_gray><description>'
+    time-instant: мгновенно
+    time-seconds: '<seconds> с'
     route-lore:
     - '<gray>Мир: <white><world>'
     - '<gray>Расстояние: <white><distance>'
     - '<gray>Цена: <white><price>'
+    - '<gray>Прибытие: <white><time>'
     - <dark_gray>─────────────────────
     - <green>ЛКМ <dark_gray>— <gray>поехать
     routes-empty: <gray>Маршрутов пока нет
@@ -107,9 +112,14 @@ messages:
     route-renamed: '<green>Маршрут <white><id><green> переименован: <white><name>'
     list-empty: <gray>Маршрутов нет.
     list-line: '<gray><id> <dark_gray>— <white><name> <dark_gray>— <white><price>'
-    usage: '<gray>/lea carriage route add|remove|list|price|rename, /lea carriage npc create|bind|unbind|list'
+    usage: '<gray>/lea carriage route add|remove|list|price|rename|desc|time, /lea carriage npc create|bind|unbind|list'
     usage-add: '<gray>Нужно: <white>/lea carriage route add [id] [цена] (название)</white> <dark_gray>— например <white>/lea carriage route add port 1g Старый порт</white><gray>. Точка прибытия — место, где вы стоите. Id: латиница, цифры, _ и -.'
     usage-price: '<gray>Нужно: <white>/lea carriage route price [id] [цена]</white> <dark_gray>— например <white>/lea carriage route price port 15i</white>'
+    route-described: '<green>Описание маршрута <white><id></white> обновлено.'
+    route-timed: '<green>Время прибытия маршрута <white><id></white> обновлено.'
+    bad-description: '<red>Описание: до 80 символов без < и >.'
+    bad-seconds: '<red>Время прибытия: от 0 до 120 секунд.'
+    usage-time: '<gray>Нужно: <white>/lea carriage route time [id] [секунды]</white> <dark_gray>— например <white>/lea carriage route time port 10</white>'
     usage-rename: '<gray>Нужно: <white>/lea carriage route rename [id] [название]</white>'
     npc-name: Возничий
     npc-none: '<red>NPC не найден: посмотрите на него или создайте командой create.'

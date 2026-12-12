@@ -144,4 +144,21 @@ public record NpcDefinition(
         actions,
         enabled);
   }
+
+  public NpcDefinition withRoute(Route newRoute) {
+    return new NpcDefinition(
+        id,
+        revision,
+        owner,
+        nameKey,
+        entityType,
+        spawn,
+        settings,
+        visibility,
+        access,
+        newRoute,
+        dialog,
+        actions,
+        enabled);
+  }
 }

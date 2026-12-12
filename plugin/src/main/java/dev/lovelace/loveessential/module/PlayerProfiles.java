@@ -183,6 +183,7 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
   public void start() {
     privacy.start();
     Bukkit.getPluginManager().registerEvents(this, plugin);
+    Bukkit.getOnlinePlayers().forEach(this::loadDialogs);
     task =
         Bukkit.getScheduler()
             .runTaskTimer(
@@ -999,7 +1000,7 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     // notification channels 27; every other profile menu (settings included) is 54.
     int size =
         switch (title) {
-          case "profile-menu.title", "profile-menu.notify", "public-profile.title" -> 27;
+          case "profile-menu.title", "profile-menu.notify", "profile-menu.dialogs", "public-profile.title" -> 27;
           default -> 54;
         };
     if (!Set.of(27, 36, 45, 54).contains(size))
@@ -1717,6 +1718,7 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
                     "enabled", "disabled", () -> messages.toggle(p, () -> repaintNext(p)),
                     messages.loaded(p.getUniqueId())));
         draws.addAll(controlDraws(m, p, "dm"));
+        draws.add(slot -> dialogsCard(m, p, slot));
       }
       case "privacy" -> {
         var prefs = privacy.loaded(p.getUniqueId()) ? privacy.preferences(p) : null;
@@ -1754,6 +1756,92 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
       }
     }
     return draws;
+  }
+
+  /** Key of the per-player flag LoveContracts reads: "off" = NPC click opens the plain menu, no dialog window. */
+  public static final String DIALOGS_KEY = "lovecontracts:npc-dialogs";
+
+  private final Set<UUID> dialogsOff = ConcurrentHashMap.newKeySet();
+  private final Set<UUID> dialogsKnown = ConcurrentHashMap.newKeySet();
+  private final Set<UUID> dialogsLoading = ConcurrentHashMap.newKeySet();
+
+  /** Mirrors the flag into player metadata, which LoveContracts reads on every NPC click (main thread only). */
+  private void setDialogsFlag(Player p, boolean off) {
+    if (off) {
+      dialogsOff.add(p.getUniqueId());
+      p.setMetadata("npc_dialogs_off", new org.bukkit.metadata.FixedMetadataValue(plugin, true));
+    } else {
+      dialogsOff.remove(p.getUniqueId());
+      p.removeMetadata("npc_dialogs_off", plugin);
+    }
+  }
+
+  @EventHandler
+  public void dialogsJoin(org.bukkit.event.player.PlayerJoinEvent e) {
+    loadDialogs(e.getPlayer());
+  }
+
+  private void loadDialogs(Player p) {
+    UUID id = p.getUniqueId();
+    if (dialogsKnown.contains(id) || !dialogsLoading.add(id)) return;
+    store.profile(id, DIALOGS_KEY).whenComplete((value, error) -> {
+      dialogsLoading.remove(id);
+      if (error != null) return;
+      boolean off = value.map(v -> v.equalsIgnoreCase("off")).orElse(false);
+      Bukkit.getScheduler().runTask(plugin, () -> {
+        setDialogsFlag(p, off);
+        dialogsKnown.add(id);
+        repaintNext(p);
+      });
+    });
+  }
+
+  /** The dialog switch: turning it either way asks first (owner request, 2026-12-12). */
+  private void dialogsCard(Menu m, Player p, int slot) {
+    UUID id = p.getUniqueId();
+    boolean known = dialogsKnown.contains(id);
+    if (!known) loadDialogs(p);
+    boolean on = !dialogsOff.contains(id);
+    switchCard(m, slot, "dialogs", on, "enabled", "disabled", () -> { if (known) confirmDialogs(p, on); }, known);
+  }
+
+  private void confirmDialogs(Player p, boolean turningOff) {
+    var m = menu(p, "profile-menu.dialogs", Map.of(), () -> access(p));
+    m.subject = p.getUniqueId();
+    String side = turningOff ? "off" : "on";
+    m.back = () -> settings(p, "interaction", true);
+    int last = m.sourceSize - 1;
+    button(m, last - 1, Material.ARROW, "common.back", "gui.click.open", () -> settings(p, "interaction", true));
+    var lore = new ArrayList<Component>();
+    for (String line : lang.lines("profile-menu.dialogs-confirm-lore-" + side)) lore.add(lang.renderText(line, Map.of()));
+    m.inventory.setItem(
+        12,
+        icon("enabled", Material.LIME_CONCRETE, lang.render("profile-menu.dialogs-confirm-" + side), lore));
+    m.actions.put(12, () -> applyDialogs(p, turningOff));
+    m.inventory.setItem(
+        14,
+        icon("disabled", Material.RED_CONCRETE, lang.render("gui.cancel"),
+            List.of(lang.render("gui.separator"), lang.render("gui.click.open"))));
+    m.actions.put(14, () -> settings(p, "interaction", true));
+    show(m);
+  }
+
+  private void applyDialogs(Player p, boolean off) {
+    UUID id = p.getUniqueId();
+    store.profile(id, DIALOGS_KEY, off ? "off" : "on").whenComplete((ignored, error) ->
+        Bukkit.getScheduler().runTask(plugin, () -> {
+          if (error != null) {
+            plugin.getLogger().warning("NPC dialog switch was not saved: " + error.getClass().getSimpleName());
+            p.sendMessage(lang.render("profile-menu.dialogs-failed"));
+            return;
+          }
+          setDialogsFlag(p, off);
+          dialogsKnown.add(id);
+          if (p.isOnline()) {
+            p.sendMessage(lang.render("profile-menu.dialogs-saved-" + (off ? "off" : "on")));
+            settings(p, "interaction", true);
+          }
+        }));
   }
 
   /**
@@ -2233,6 +2321,10 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     menus.remove(id);
     requests.remove(id);
     blockStatistics.remove(id);
+    dialogsOff.remove(id);
+    dialogsKnown.remove(id);
+    dialogsLoading.remove(id);
+    e.getPlayer().removeMetadata("npc_dialogs_off", plugin);
   }
 
   @Override
