@@ -28,11 +28,11 @@ class EventSettingsTest {
             "check-interval-ticks", 5,
             "effect-radius", 100,
             "meteor.max-active", 3,
-            "meteor.crater-radius", 9,
+            "meteor.crater-radius", 11,
             "rift.degrade-radius", 7,
-            "rift.wave-size-max", 20,
+            "rift.wave-size-max", 30,
             "meteor.raiders-max", 40,
-            "mob-cap", 30,
+            "mob-cap", 40,
             "rift.seal-seconds", 60,
             "quiet-announce-max-seconds", 600)
             .entrySet())
