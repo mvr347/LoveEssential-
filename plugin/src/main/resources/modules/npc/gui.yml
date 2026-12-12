@@ -113,6 +113,8 @@ menus:
         title: <gold>NPC <dark_gray>| <yellow>Шаг <step>/<total>
         value: '<gray>Значение: <white><value>'
         changed: '<green>Изменено: <field>'
+        # 2026-12-12: при открытом черновике этого NPC /npc here двигает только точку в черновике; без пояснения игрок ждал, что NPC уже переехал.
+        spawn-draft: '<yellow>Точка появления изменена только в черновике. NPC переедет после публикации (/npc publish) или командой /npc move.'
         saved: <green>Черновик сохранён.
         discarded: <gray>Черновик отменён.
         published: <green>NPC <id> опубликован.

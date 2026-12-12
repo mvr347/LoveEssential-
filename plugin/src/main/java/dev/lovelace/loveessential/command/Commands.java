@@ -457,7 +457,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
         }
         if (target == null || target.id().equals(active)) {
           wizard.spawnHere(p);
-          lang.send(p, "wizard.changed", Map.of("field", "spawn"));
+          lang.send(p, "wizard.spawn-draft", Map.of());
         } else {
           npcMoveHere(p, target);
         }

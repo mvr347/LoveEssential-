@@ -1653,6 +1653,10 @@ bindings:
   path: menus.gui-wizard-title.labels.wizard.changed
 - module: npc
   file: gui.yml
+  key: wizard.spawn-draft
+  path: menus.gui-wizard-title.labels.wizard.spawn-draft
+- module: npc
+  file: gui.yml
   key: wizard.saved
   path: menus.gui-wizard-title.labels.wizard.saved
 - module: npc
