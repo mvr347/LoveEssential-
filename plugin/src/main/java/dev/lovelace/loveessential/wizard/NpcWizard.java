@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.wizard;
 
+import dev.lovelace.loveessential.npc.RouteEdit;
 import com.google.gson.Gson;
 import dev.lovelace.loveessential.*;
 import dev.lovelace.loveessential.api.*;
@@ -1214,8 +1215,14 @@ public final class NpcWizard implements Listener, AutoCloseable {
       case "mode" ->
           routeChange(w, new Route(Route.Mode.valueOf(args[0].toUpperCase(Locale.ROOT)), points));
       case "remove" -> {
-        points.remove(Integer.parseInt(args[0]) - 1);
-        routeChange(w, new Route(route.mode(), points));
+        // 2026-12-13: one number, a range (5-20), a tail (5-), a head (-3) or "all": a pile of points added by mistake goes in one command.
+        if (args.length < 1) throw new IllegalArgumentException("errors.input");
+        routeChange(w, new Route(route.mode(), RouteEdit.remove(points, args[0])));
+      }
+      case "clear" -> routeChange(w, new Route(route.mode(), new ArrayList<>()));
+      case "keep" -> {
+        if (args.length < 1) throw new IllegalArgumentException("errors.input");
+        routeChange(w, new Route(route.mode(), RouteEdit.keep(points, Integer.parseInt(args[0]))));
       }
       case "move" -> {
         var point = points.remove(Integer.parseInt(args[0]) - 1);

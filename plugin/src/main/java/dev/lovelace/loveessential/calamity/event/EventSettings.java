@@ -99,6 +99,7 @@ public final class EventSettings {
     range(c, "rift.lifetime-minutes-max", 3, 30);
     range(c, "rift.wave-seconds-min", 10, 300);
     range(c, "rift.wave-seconds-max", 10, 300);
+    range(c, "rift.heart-blocks", 0, 8);
     range(c, "rift.wave-size-min", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.wave-size-max", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.seal-seconds", EventRules.SEAL_SECONDS_MIN, EventRules.SEAL_SECONDS_MAX);

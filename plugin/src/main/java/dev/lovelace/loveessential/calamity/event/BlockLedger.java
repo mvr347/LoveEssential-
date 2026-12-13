@@ -60,15 +60,36 @@ public final class BlockLedger {
 
   /** Puts every planned block into the world; call only after the plan has been saved. */
   public void applyPlanned() {
-    for (Planned p : planned) {
-      var world = Bukkit.getWorld(p.snap.world);
-      if (world == null || !world.isChunkLoaded(p.snap.x >> 4, p.snap.z >> 4)) continue;
-      Block b = world.getBlockAt(p.snap.x, p.snap.y, p.snap.z);
-      // A block changed by somebody since the plan was made (a player built there) is left alone.
-      String now = b.getBlockData().getAsString();
-      if (now.equals(p.snap.original) || p.snap.owned.contains(now)) b.setBlockData(p.data, false);
-    }
+    for (Planned p : planned) applyOne(p);
     planned.clear();
+  }
+
+  private static void applyOne(Planned p) {
+    var world = Bukkit.getWorld(p.snap.world);
+    if (world == null || !world.isChunkLoaded(p.snap.x >> 4, p.snap.z >> 4)) return;
+    Block b = world.getBlockAt(p.snap.x, p.snap.y, p.snap.z);
+    // A block changed by somebody since the plan was made (a player built there) is left alone.
+    String now = b.getBlockData().getAsString();
+    if (now.equals(p.snap.original) || p.snap.owned.contains(now)) b.setBlockData(p.data, false);
+  }
+
+  /**
+   * 2026-12-13: takes the planned changes out of the ledger WITHOUT applying them and returns {@code steps} batches ordered by
+   * {@code order} (coordinates {x, y, z}); the caller runs them one after another, so a rift tears open and a meteorite cools block
+   * by block instead of all at once. Changes planned at the same spot keep their planning order (the sort is stable).
+   */
+  public List<Runnable> stagedApply(java.util.Comparator<int[]> order, int steps) {
+    var list = new ArrayList<>(planned);
+    planned.clear();
+    list.sort((a, c) -> order.compare(new int[] {a.snap.x, a.snap.y, a.snap.z}, new int[] {c.snap.x, c.snap.y, c.snap.z}));
+    int n = Math.max(1, steps);
+    int per = Math.max(1, (int) Math.ceil(list.size() / (double) n));
+    var batches = new ArrayList<Runnable>();
+    for (int i = 0; i < n; i++) {
+      var part = List.copyOf(list.subList(Math.min(list.size(), i * per), Math.min(list.size(), (i + 1) * per)));
+      batches.add(() -> part.forEach(BlockLedger::applyOne));
+    }
+    return batches;
   }
 
   /** Marks a block as holding an ItemsAdder block placed by the event. */

@@ -279,10 +279,15 @@ public final class CommandSuggestions {
         }
         return result;
       }
+      if (op.equals("route") || op.equals("маршрут")) {
+        if (args.length == 2) return List.of("add", "list", "remove", "keep", "undo", "clear", "mode", "test");
+        if (args.length == 3 && args[1].equals("mode")) return List.of("ONCE", "LOOP", "PING_PONG", "RANDOM");
+        if (args.length == 3 && args[1].equals("remove")) return List.of("all", "1", "1-5", "5-");
+      }
       if (op.equals("path")) {
         if (args.length == 2)
           return List.of(
-              "wizard", "add", "point", "mode", "remove", "move", "undo", "redo", "record", "tool",
+              "wizard", "add", "point", "mode", "remove", "clear", "keep", "move", "undo", "redo", "record", "tool",
               "show", "test", "pause", "resume", "step");
         if (args.length == 3 && args[1].equals("wizard")) return ids();
         if (args.length == 3 && args[1].equals("mode"))

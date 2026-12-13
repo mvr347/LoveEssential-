@@ -305,6 +305,8 @@ public final class ContentMenus implements Listener, AutoCloseable {
       if (!plugin.module("crafting")) throw new IllegalArgumentException("errors.module-disabled");
       // "/craftguide main_menu": the rest of the line is a command the Back button runs (no argument - no Back button).
       guide(p, String.join(" ", args).trim(), null, 0);
+      guideSound(p, Sound.ITEM_BOOK_PAGE_TURN, 0.8f);
+      guideSound(p, Sound.BLOCK_ENCHANTMENT_TABLE_USE, 1.2f);
       return;
     }
     if (!command.equals("recipes")) throw new IllegalArgumentException("content.recipe-usage");
@@ -694,6 +696,11 @@ public final class ContentMenus implements Listener, AutoCloseable {
    * through the crafts of the current category, slot 47 switches the category. {@code backCommand} (the rest of "/craftguide ...")
    * makes the Back button appear and run that command.
    */
+  /** 2026-12-13: guide sounds (page turn, category switch, close); {@code crafting.guide.sounds: false} silences them. */
+  private void guideSound(Player p, Sound sound, float pitch) {
+    if (plugin.getConfig().getBoolean("crafting.guide.sounds", true)) p.playSound(p.getLocation(), sound, 0.7f, pitch);
+  }
+
   public void guide(Player p, String backCommand, String categoryId, int index) {
     var categories = guideCategories(guideEntries(p));
     int cat = 0;
@@ -709,11 +716,15 @@ public final class ContentMenus implements Listener, AutoCloseable {
           Material.ARROW,
           "common.back",
           e -> {
+            guideSound(p, Sound.UI_BUTTON_CLICK, 1f);
             p.closeInventory();
             Bukkit.getScheduler()
                 .runTask(plugin, () -> p.performCommand(backCommand.startsWith("/") ? backCommand.substring(1) : backCommand));
           });
-    put(v, GUIDE_CLOSE, Material.BARRIER, "gui.close", e -> p.closeInventory());
+    put(v, GUIDE_CLOSE, Material.BARRIER, "gui.close", e -> {
+      guideSound(p, Sound.BLOCK_CHEST_CLOSE, 1.2f);
+      p.closeInventory();
+    });
     if (categories.isEmpty()) {
       MenuStyle.open(p, v.inventory);
       return;
@@ -749,8 +760,14 @@ public final class ContentMenus implements Listener, AutoCloseable {
     item(v, GUIDE_RESULT, result, click -> {});
     final int current = cat, here = at;
     if (entries.size() > 1) {
-      put(v, GUIDE_PREV, Material.ARROW, "gui.previous", click -> guide(p, backCommand, category.id(), here - 1));
-      put(v, GUIDE_NEXT, Material.ARROW, "common.next", click -> guide(p, backCommand, category.id(), here + 1));
+      put(v, GUIDE_PREV, Material.ARROW, "gui.previous", click -> {
+        guideSound(p, Sound.ITEM_BOOK_PAGE_TURN, 0.9f);
+        guide(p, backCommand, category.id(), here - 1);
+      });
+      put(v, GUIDE_NEXT, Material.ARROW, "common.next", click -> {
+        guideSound(p, Sound.ITEM_BOOK_PAGE_TURN, 1.1f);
+        guide(p, backCommand, category.id(), here + 1);
+      });
     }
     var switcher = new ItemStack(category.icon());
     var sm = switcher.getItemMeta();
@@ -767,6 +784,8 @@ public final class ContentMenus implements Listener, AutoCloseable {
         switcher,
         click -> {
           int step = click.isRightClick() ? -1 : 1;
+          guideSound(p, Sound.UI_BUTTON_CLICK, step > 0 ? 1.3f : 0.9f);
+          guideSound(p, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f + 0.1f * (current % 6));
           guide(p, backCommand, categories.get(Math.floorMod(current + step, categories.size())).id(), 0);
         });
     MenuStyle.open(p, v.inventory);
