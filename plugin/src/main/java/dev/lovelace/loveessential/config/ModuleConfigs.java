@@ -776,12 +776,14 @@ public final class ModuleConfigs {
    * small numbers forever; a value still equal to the OLD default is replaced, anything the owner edited stays.
    */
   static void migrateCalamityScale(YamlConfiguration module) {
-    if (module.getInt("events.scale-version", 0) >= 2) return;
+    if (module.getInt("events.scale-version", 0) >= 3) return;
     Object[][] moves = {
       {"events.meteor.crater-radius", 4, 8},
       {"events.meteor.raid-delay-seconds", 300, 90},
-      {"events.rift.length-min", 5, 14},
-      {"events.rift.length-max", 7, 20},
+      {"events.rift.length-min", 5, 18},
+      {"events.rift.length-min", 14, 18},
+      {"events.rift.length-max", 7, 26},
+      {"events.rift.length-max", 20, 26},
       {"events.rift.wave-seconds-min", 20, 10},
       {"events.rift.wave-seconds-max", 30, 16},
       {"events.rift.wave-size-min", 3, 5},
@@ -792,7 +794,7 @@ public final class ModuleConfigs {
     for (Object[] m : moves)
       if (module.contains((String) m[0]) && module.getInt((String) m[0]) == (int) m[1])
         module.set((String) m[0], m[2]);
-    if (module.isConfigurationSection("events")) module.set("events.scale-version", 2);
+    if (module.isConfigurationSection("events")) module.set("events.scale-version", 3);
   }
 
   /** {@link #fill} that names the file in the error, so the admin knows which one to open. */

@@ -77,6 +77,7 @@ public final class EventSettings {
     range(c, "chain.meteor-near-rift", 0, 1);
     range(c, "meteor.max-active", EventRules.ACTIVE_MIN, EventRules.ACTIVE_MAX);
     range(c, "meteor.crater-radius", EventRules.CRATER_MIN, EventRules.CRATER_MAX);
+    range(c, "meteor.body-radius", 2, 8);
     range(c, "meteor.warn-seconds", 10, 300);
     range(c, "meteor.lifetime-minutes", 5, 120);
     range(c, "meteor.heat-radius", 2, 12);

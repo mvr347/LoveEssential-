@@ -42,7 +42,7 @@ public final class EventRules {
   public static final int WAVE_MIN = 3, WAVE_MAX = 12;
   public static final int MOB_CAP_MIN = 6, MOB_CAP_MAX = 20;
   public static final int RAID_MIN = 8, RAID_MAX = 12;
-  public static final int RIFT_LENGTH_MIN = 5, RIFT_LENGTH_MAX = 24;
+  public static final int RIFT_LENGTH_MIN = 5, RIFT_LENGTH_MAX = 32;
   public static final int SEAL_SECONDS_MIN = 10, SEAL_SECONDS_MAX = 15;
   public static final int ANNOUNCE_DELAY_MIN = 60, ANNOUNCE_DELAY_MAX = 120;
 

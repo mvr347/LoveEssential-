@@ -13,6 +13,10 @@ messages:
     guide-title: <gold>Справочник крафтов
     guide-preview: <gold>Крафт <white><id>
     guide-source: '<dark_gray>Источник: <gray><source>'
+    guide-counter: '<dark_gray>Крафт <white><n><dark_gray> из <white><total>'
+    guide-category: '<gold>Категория <dark_gray>| <white><name>'
+    guide-category-count: '<dark_gray>Категория <white><n><dark_gray> из <white><total>'
+    guide-category-help: '<green>ЛКМ <dark_gray>— <gray>следующая, <gold>ПКМ <dark_gray>— <gray>предыдущая'
     guide-options: '<dark_gray>Подходит любой из <white><count><dark_gray> предметов'
     craft-editor: <gold>Рецепт <white><id>
     recipe-preview: <gold>Как создать <white><id>
@@ -63,3 +67,11 @@ messages:
     recipe-usage: <yellow>/lea recipes [create|edit|open|delete] ID; /lea starter [preview|claim|edit]
     delete-recipe: <red>Удалить рецепт
     delete-recipe-help: <gray>Удалить рецепт с подтверждением; крафт сразу станет недоступен.
+menus:
+  # 2026-12-13: справочник крафтов нарисован поверх фона ItemsAdder craftguide_menu (слоты задал владелец: 10,11,12,19,20,21,28,29,30 - ингредиенты,
+  # 25 - результат, 45/49 - стрелки, 47 - категория, 52 - назад, 53 - закрыть), поэтому без стекла. Смещение -8 совмещает край рисунка с окном.
+  # Нет ItemsAdder или рисунка - используется fallback-title, но раскладка остаётся той же.
+  content-guide-title:
+    frame: false
+    title: <white>%img_offset_-8%%img_craftguide_menu%
+    fallback-title: <gold>Справочник крафтов

@@ -662,18 +662,18 @@ public final class Commands implements CommandExecutor, TabCompleter {
   }
 
   /**
-   * {@code /npc route <add [x y z]|list|clear|mode <режим>|test> [NPC]}: route editing without opening the editor. It saves the
+   * {@code /npc route <add [x y z]|list|remove <номер>|undo|clear|mode <режим>|test> [NPC]}: route editing without opening the editor. It saves the
    * published NPC (revision-checked like every save), so a route can be built from the console-free chat alone.
    */
   private void npcRoute(Player p, String[] args) {
     permission(p, "path");
     if (args.length < 2) {
-      usage(p, "/npc route <add [x y z]|list|clear|mode <ONCE|LOOP|RANDOM|PING_PONG>|test> [NPC]");
+      usage(p, "/npc route <add [x y z]|list|remove <номер>|undo|clear|mode <ONCE|LOOP|RANDOM|PING_PONG>|test> [NPC]");
       return;
     }
     String sub = args[1].toLowerCase(Locale.ROOT);
     boolean coords = sub.equals("add") && args.length >= 5;
-    int npcArg = coords ? 5 : sub.equals("mode") ? 3 : 2;
+    int npcArg = coords ? 5 : sub.equals("mode") || sub.equals("remove") ? 3 : 2;
     var n = npcSelection.target(p, args.length > npcArg ? args[npcArg] : null);
     var route = n.route();
     var points = new ArrayList<>(route.points());
@@ -694,6 +694,21 @@ public final class Commands implements CommandExecutor, TabCompleter {
         return;
       }
       case "clear" -> points.clear();
+      case "undo" -> {
+        if (points.isEmpty()) throw new IllegalArgumentException("validation.points");
+        points.removeLast();
+      }
+      case "remove" -> {
+        int index;
+        try {
+          index = Integer.parseInt(args.length > 2 ? args[2] : "") - 1;
+        } catch (NumberFormatException bad) {
+          usage(p, "/npc route remove <номер точки> [NPC]");
+          return;
+        }
+        if (index < 0 || index >= points.size()) throw new IllegalArgumentException("validation.points");
+        points.remove(index);
+      }
       case "mode" -> {
         if (args.length < 3) {
           usage(p, "/npc route mode <ONCE|LOOP|RANDOM|PING_PONG> [NPC]");
@@ -723,7 +738,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
         points.add(new Route.Point(Position.of(at), 20, 1, .5, Condition.always(), List.of()));
       }
       default -> {
-        usage(p, "/npc route <add [x y z]|list|clear|mode <режим>|test> [NPC]");
+        usage(p, "/npc route <add [x y z]|list|remove <номер>|undo|clear|mode <режим>|test> [NPC]");
         return;
       }
     }

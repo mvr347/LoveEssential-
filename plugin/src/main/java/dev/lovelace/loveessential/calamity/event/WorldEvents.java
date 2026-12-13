@@ -101,6 +101,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     long warnMs, fallMs, lifetimeMs;
     long cooledAge = -1, endAge = -1;
     int coreX, coreY, coreZ;
+    /** The visible body of the meteorite (a ball of hot blocks); the core is its highest block. */
+    final List<int[]> body = new ArrayList<>();
     boolean impacted, lootGiven, raidPlanned, raidStarted, raidDone;
     long raidAt, raidEndAge;
     int raidRemaining;
@@ -553,8 +555,24 @@ public final class WorldEvents implements Listener, AutoCloseable {
         clearAbove(w.getBlockAt(x, t + 1, z), m.ledger);
       }
     if (skipped > total * 0.2) return null;
+    // 2026-12-13: the meteorite itself is a ball about 10 blocks across, half buried in the crater; its top block is the core.
+    int br = Math.clamp(e.i("meteor.body-radius", 5), 2, 8);
+    int bcy = topC - maxDepth + br - 1;
+    var hotBody = Material.matchMaterial(e.s("meteor.hot-material", "MAGMA_BLOCK"));
+    var shellData = (hotBody != null && hotBody.isBlock() ? hotBody : Material.MAGMA_BLOCK).createBlockData();
+    var rock = Material.BLACKSTONE.createBlockData();
+    for (int dx = -br; dx <= br; dx++)
+      for (int dy = -br; dy <= br; dy++)
+        for (int dz = -br; dz <= br; dz++) {
+          double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (d > br + 0.2) continue;
+          var b = w.getBlockAt(cx + dx, bcy + dy, cz + dz);
+          if (!removable(b)) continue;
+          m.ledger.plan(b, d > br - 1.5 && random.nextInt(3) > 0 ? shellData : random.nextInt(3) == 0 ? shellData : rock);
+          m.body.add(new int[] {b.getX(), b.getY(), b.getZ()});
+        }
     m.coreX = cx;
-    m.coreY = topC - maxDepth;
+    m.coreY = bcy + br;
     m.coreZ = cz;
     var core = w.getBlockAt(m.coreX, m.coreY, m.coreZ);
     if (!removable(core)) return null;
@@ -577,8 +595,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   private Rift planRift(World w, int x0, int z0, Flavour flavour, boolean now) {
     var e = cfg();
-    int lo = Math.clamp(e.i("rift.length-min", 14), EventRules.RIFT_LENGTH_MIN, EventRules.RIFT_LENGTH_MAX);
-    int hi = Math.clamp(e.i("rift.length-max", 20), lo, EventRules.RIFT_LENGTH_MAX);
+    int lo = Math.clamp(e.i("rift.length-min", 18), EventRules.RIFT_LENGTH_MIN, EventRules.RIFT_LENGTH_MAX);
+    int hi = Math.clamp(e.i("rift.length-max", 26), lo, EventRules.RIFT_LENGTH_MAX);
     int length = lo + random.nextInt(hi - lo + 1);
     boolean axisX = random.nextBoolean();
     int area = EventRules.degradeRadius(e.i("rift.degrade-radius", 3)) + length / 2 + 3;
@@ -594,7 +612,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     for (int i = -length / 2; i <= length / 2; i++) {
       lateral = Math.clamp(lateral + random.nextInt(3) - 1, -3, 3);
       double along = 1 - Math.abs(i) / (length / 2.0 + 1);
-      int depth = 3 + (int) Math.round(along * 3) + random.nextInt(2) - 1;
+      int depth = 5 + (int) Math.round(along * 3) + random.nextInt(2) - 1;
       int half = random.nextInt(4) == 0 ? 2 : 1;
       for (int k = -half; k <= half; k++) {
         if (Math.abs(k) == 2 && random.nextBoolean()) continue;
@@ -602,7 +620,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         if (!seen.add(((long) x << 32) ^ (z & 0xffffffffL))) continue;
         wanted++;
         int t = top(w, x, z);
-        int d = Math.clamp(depth - (Math.abs(k) == half && half == 2 ? 1 : 0), 2, 6);
+        int d = Math.clamp(depth - (Math.abs(k) == half && half == 2 ? 1 : 0), 3, 8);
         if (Math.abs(t - t0) > 3 || !diggable(w, x, t, z, d) || !solidFloor(w, x, t - d, z) || nearLiquid(w, x, t, z, d)) continue;
         for (int dy = 0; dy < d; dy++) r.ledger.plan(w.getBlockAt(x, t - dy, z), Material.AIR.createBlockData());
         r.ledger.plan(w.getBlockAt(x, t - d, z), floor);
@@ -872,6 +890,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
     String custom = cfg().s("meteor.cooled-itemsadder-id", "");
     var cooled = Material.matchMaterial(cfg().s("meteor.cooled-material", "OBSIDIAN"));
     m.ledger.plan(core, (cooled != null && cooled.isBlock() ? cooled : Material.OBSIDIAN).createBlockData());
+    // The whole body cools: hot blocks turn to crying obsidian and stone to obsidian, so the cooling is visible from afar.
+    for (int[] b : m.body) {
+      var block = m.world.getBlockAt(b[0], b[1], b[2]);
+      if (block.equals(core)) continue;
+      if (block.getType() == Material.MAGMA_BLOCK) m.ledger.plan(block, Material.CRYING_OBSIDIAN.createBlockData());
+      else if (block.getType() == Material.BLACKSTONE) m.ledger.plan(block, Material.OBSIDIAN.createBlockData());
+    }
     commit(
         m,
         () -> {
@@ -999,6 +1024,22 @@ public final class WorldEvents implements Listener, AutoCloseable {
     }
   }
 
+  /** Calamity mobs are tougher than ordinary ones: more health and damage, a little faster, with a short resistance. */
+  private void buff(LivingEntity living, double health, double damage) {
+    var key = new NamespacedKey(plugin, "calamity_buff");
+    var mult = org.bukkit.attribute.AttributeModifier.Operation.MULTIPLY_SCALAR_1;
+    var hp = living.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+    if (hp != null && hp.getModifier(key) == null) {
+      hp.addModifier(new org.bukkit.attribute.AttributeModifier(key, health, mult));
+      living.setHealth(hp.getValue());
+    }
+    var dmg = living.getAttribute(org.bukkit.attribute.Attribute.ATTACK_DAMAGE);
+    if (dmg != null && dmg.getModifier(key) == null) dmg.addModifier(new org.bukkit.attribute.AttributeModifier(key, damage, mult));
+    var speed = living.getAttribute(org.bukkit.attribute.Attribute.MOVEMENT_SPEED);
+    if (speed != null && speed.getModifier(key) == null) speed.addModifier(new org.bukkit.attribute.AttributeModifier(key, 0.12, mult));
+    living.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, PotionEffect.INFINITE_DURATION, 0, false, false));
+  }
+
   private boolean spawnRaider(Meteor m, Location at) {
     var entity = m.world.spawnEntity(at, EntityType.PILLAGER, CreatureSpawnEvent.SpawnReason.CUSTOM);
     if (!(entity instanceof Pillager pillager)) {
@@ -1006,6 +1047,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       return false;
     }
     tag(m, pillager);
+    buff(pillager, 0.75, 0.3);
     pillager.setPatrolLeader(false);
     pillager.setCanJoinRaid(false);
     var gear = pillager.getEquipment();
@@ -1085,6 +1127,15 @@ public final class WorldEvents implements Listener, AutoCloseable {
     r.nextGroanAge = r.age + 10_000;
     hologram(r, "calamity.rift-holo-open");
     particles(r.center(), Particle.LARGE_SMOKE, 30, 2, 0.05);
+    // 2026-12-13: opening show: lightning without damage along the gash, a burst of smoke and sparks in every column.
+    for (int i = 0; i < Math.min(5, r.cells.size()); i++) {
+      var c = r.cells.get(random.nextInt(r.cells.size()));
+      r.world.strikeLightningEffect(new Location(r.world, c[0] + 0.5, c[3], c[2] + 0.5));
+    }
+    for (int[] c : r.cells) {
+      particles(new Location(r.world, c[0] + 0.5, c[3] + 1, c[2] + 0.5), Particle.EXPLOSION, 1, 0.3, 0);
+      particles(new Location(r.world, c[0] + 0.5, c[3] + 0.5, c[2] + 0.5), Particle.LAVA, 4, 0.6, 0);
+    }
     if (r.flavour == Flavour.LOUD) {
       sound(r.center(), Sound.ENTITY_WARDEN_NEARBY_CLOSER, 3f, 0.5f);
       announceLoud(r, "calamity.rift-open");
@@ -1131,17 +1182,12 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (at == null) continue;
       var entity = r.world.spawnEntity(at, types.get(random.nextInt(types.size())), CreatureSpawnEvent.SpawnReason.CUSTOM);
       tag(r, entity);
+      particles(at, Particle.SOUL_FIRE_FLAME, 14, 0.5, 0.05);
+      particles(at, Particle.LARGE_SMOKE, 8, 0.4, 0.03);
+      if (i % 3 == 0) sound(at, Sound.ENTITY_WITHER_SPAWN, 0.6f, 1.6f);
       if (entity instanceof LivingEntity living) {
         noDrops(living);
-        var health = living.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
-        if (health != null) {
-          health.addModifier(
-              new org.bukkit.attribute.AttributeModifier(
-                  new NamespacedKey(plugin, "calamity_buff"),
-                  last ? 0.5 : 0.25,
-                  org.bukkit.attribute.AttributeModifier.Operation.MULTIPLY_SCALAR_1));
-          living.setHealth(health.getValue());
-        }
+        buff(living, last ? 1.5 : 0.75, last ? 0.6 : 0.3);
         if (last) living.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, 0, false, false));
       }
       if (entity instanceof Mob mob) {
@@ -1493,7 +1539,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     var id = event.getPlayer().getUniqueId();
     for (Meteor m : meteors)
       if (m.impacted && m.cooledAge < 0 && m.world.equals(b.getWorld())
-          && Math.abs(b.getX() - m.coreX) <= 5 && Math.abs(b.getZ() - m.coreZ) <= 5 && Math.abs(b.getY() - m.coreY) <= 5)
+          && Math.abs(b.getX() - m.coreX) <= 9 && Math.abs(b.getZ() - m.coreZ) <= 9 && Math.abs(b.getY() - m.coreY) <= 12)
         m.participants.add(id);
     for (Rift r : rifts)
       if (r.world.equals(b.getWorld()))
