@@ -37,12 +37,12 @@ public final class EventRules {
   public static final int CHECK_TICKS_MIN = 20, CHECK_TICKS_MAX = 40;
   public static final double FX_RADIUS_MIN = 35, FX_RADIUS_MAX = 50;
   public static final int ACTIVE_MIN = 1, ACTIVE_MAX = 2;
-  public static final int CRATER_MIN = 3, CRATER_MAX = 5;
+  public static final int CRATER_MIN = 3, CRATER_MAX = 10;
   public static final int DEGRADE_MIN = 3, DEGRADE_MAX = 4;
-  public static final int WAVE_MIN = 3, WAVE_MAX = 6;
-  public static final int MOB_CAP_MIN = 6, MOB_CAP_MAX = 8;
+  public static final int WAVE_MIN = 3, WAVE_MAX = 12;
+  public static final int MOB_CAP_MIN = 6, MOB_CAP_MAX = 20;
   public static final int RAID_MIN = 8, RAID_MAX = 12;
-  public static final int RIFT_LENGTH_MIN = 5, RIFT_LENGTH_MAX = 7;
+  public static final int RIFT_LENGTH_MIN = 5, RIFT_LENGTH_MAX = 32;
   public static final int SEAL_SECONDS_MIN = 10, SEAL_SECONDS_MAX = 15;
   public static final int ANNOUNCE_DELAY_MIN = 60, ANNOUNCE_DELAY_MAX = 120;
 

@@ -15,10 +15,10 @@ class EventRulesTest {
     assertEquals(35, EventRules.fxRadius(1));
     assertEquals(2, EventRules.maxActive(9));
     assertEquals(1, EventRules.maxActive(0));
-    assertEquals(5, EventRules.craterRadius(50));
+    assertEquals(10, EventRules.craterRadius(50));
     assertEquals(3, EventRules.craterRadius(0));
     assertEquals(4, EventRules.degradeRadius(9));
-    assertEquals(8, EventRules.mobCap(100));
+    assertEquals(20, EventRules.mobCap(100));
     assertEquals(6, EventRules.mobCap(1));
   }
 
@@ -79,7 +79,7 @@ class EventRulesTest {
     assertEquals(3, EventRules.waveSize(3, 6, 0, false));
     assertEquals(6, EventRules.waveSize(3, 6, 1, false));
     assertEquals(6, EventRules.waveSize(3, 6, 0, true));
-    assertEquals(6, EventRules.waveSize(1, 99, 1, false));
+    assertEquals(12, EventRules.waveSize(1, 99, 1, false));
     assertEquals(3, EventRules.waveSize(0, 99, -5, false));
   }
 
@@ -94,7 +94,7 @@ class EventRulesTest {
     assertEquals(0, EventRules.topUp(8, 8, 10));
     assertEquals(2, EventRules.topUp(0, 8, 2));
     assertEquals(0, EventRules.topUp(0, 8, -3));
-    assertEquals(8, EventRules.topUp(0, 100, 99));
+    assertEquals(20, EventRules.topUp(0, 100, 99));
   }
 
   @Test

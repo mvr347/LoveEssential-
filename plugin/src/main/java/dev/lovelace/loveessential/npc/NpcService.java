@@ -1226,6 +1226,10 @@ public final class NpcService implements Listener, AutoCloseable {
     }
   }
 
+  private static boolean passableDoor(org.bukkit.block.Block block, NpcDefinition n) {
+    return n.flag("can-open-doors", false) && block.getBlockData() instanceof org.bukkit.block.data.type.Door;
+  }
+
   private static boolean safe(NpcDefinition n, Location at) {
     World w = at.getWorld();
     if (at.getY() <= w.getMinHeight()
@@ -1233,8 +1237,11 @@ public final class NpcService implements Listener, AutoCloseable {
         || !w.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return false;
     var feet = w.getBlockAt(at);
     var head = w.getBlockAt(at.clone().add(0, 1, 0));
+    // The head cell must be really open: a stair or slab above the feet (two stairs stacked in one column) is "walkable" for
+    // the feet check but blocks a 1.8-block body, which wedged the NPC between them.
     return passable(feet, n)
         && passable(head, n)
+        && (head.isPassable() || NpcPose.forBlock(head.getType().name()) != NpcPose.Kind.STAND || passableDoor(head, n))
         && !Set.of(Material.LAVA, Material.FIRE, Material.SOUL_FIRE, Material.POWDER_SNOW)
             .contains(feet.getType())
         && !Set.of(

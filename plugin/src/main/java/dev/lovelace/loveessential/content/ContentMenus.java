@@ -303,7 +303,8 @@ public final class ContentMenus implements Listener, AutoCloseable {
     }
     if (command.equals("craftguide")) {
       if (!plugin.module("crafting")) throw new IllegalArgumentException("errors.module-disabled");
-      guide(p, 0);
+      // "/craftguide main_menu": the rest of the line is a command the Back button runs (no argument - no Back button).
+      guide(p, String.join(" ", args).trim(), null, 0);
       return;
     }
     if (!command.equals("recipes")) throw new IllegalArgumentException("content.recipe-usage");
@@ -627,38 +628,105 @@ public final class ContentMenus implements Listener, AutoCloseable {
     return out;
   }
 
-  public void guide(Player p, int page) {
-    var entries = guideEntries(p);
-    int actual = Math.max(0, Math.min(page, Math.max(0, (entries.size() - 1) / 21)));
-    var v = view(p, "content.guide-title", Map.of(), who -> plugin.module("crafting"));
-    int shown = Math.min(21, entries.size() - actual * 21);
-    for (int i = 0; i < shown; i++) {
-      var e = entries.get(actual * 21 + i);
-      var icon = e.result().clone();
-      var meta = icon.getItemMeta();
-      if (meta != null) {
-        meta.lore(
-            List.of(
-                lang.render("content.guide-source", Map.of("source", e.source())),
-                lang.render("gui.separator"),
-                lang.render("content.entry-help")));
-        icon.setItemMeta(meta);
+  /** A craft guide category: crafts of some plugin namespaces and/or listed recipe keys, shown under one name. */
+  private record GuideCategory(String id, String name, Material icon, List<GuideEntry> entries) {}
+
+  /** Slots of the owner's ItemsAdder background menu craftguide_menu (2026-12-13): 3x3 ingredients, result, controls. */
+  private static final int[] GUIDE_GRID = {10, 11, 12, 19, 20, 21, 28, 29, 30};
+
+  private static final int GUIDE_RESULT = 25, GUIDE_PREV = 45, GUIDE_CATEGORY = 47, GUIDE_NEXT = 49, GUIDE_BACK = 52, GUIDE_CLOSE = 53;
+
+  private record GuideDef(String id, String name, Material icon, Set<String> namespaces, Set<String> recipes) {}
+
+  /**
+   * Categories come from {@code crafting.guide.categories} (id: name, icon, namespaces, recipes), so the owner can add their own;
+   * without that section the built-in ones apply. Whatever no category claims still gets one category per namespace, and
+   * {@code crafting.guide.excluded-namespaces} (default deluxecombat) hides other plugins' crafts altogether.
+   */
+  private List<GuideCategory> guideCategories(List<GuideEntry> all) {
+    var cfg = plugin.getConfig();
+    var excluded = new HashSet<String>();
+    var configuredExcluded =
+        cfg.isList("crafting.guide.excluded-namespaces") ? cfg.getStringList("crafting.guide.excluded-namespaces") : List.of("deluxecombat");
+    for (String ns : configuredExcluded) excluded.add(ns.toLowerCase(Locale.ROOT));
+    var pool = new ArrayList<GuideEntry>();
+    for (var e : all) if (!excluded.contains(e.source().toLowerCase(Locale.ROOT))) pool.add(e);
+    var defs = new ArrayList<GuideDef>();
+    var section = cfg.getConfigurationSection("crafting.guide.categories");
+    if (section != null) {
+      for (String id : section.getKeys(false)) {
+        var c = section.getConfigurationSection(id);
+        if (c == null) continue;
+        var icon = Material.matchMaterial(c.getString("icon", "CRAFTING_TABLE"));
+        defs.add(
+            new GuideDef(
+                id,
+                c.getString("name", id),
+                icon == null ? Material.CRAFTING_TABLE : icon,
+                new HashSet<>(c.getStringList("namespaces").stream().map(x -> x.toLowerCase(Locale.ROOT)).toList()),
+                new HashSet<>(c.getStringList("recipes").stream().map(x -> x.toLowerCase(Locale.ROOT)).toList())));
       }
-      item(v, MenuStyle.slot(i, shown), icon, click -> guidePreview(p, e, actual));
+    } else {
+      defs.add(new GuideDef("claims", "Приваты", Material.LODESTONE, Set.of("loveclaims", "loveclans"), Set.of()));
+      defs.add(new GuideDef("brewing", "Пивоварение", Material.BREWING_STAND, Set.of("lovebrew"), Set.of()));
+      defs.add(new GuideDef("tweaks", "Разное", Material.NETHER_STAR, Set.of("lovetweaks"), Set.of()));
+      defs.add(new GuideDef("server", "Крафты сервера", Material.CRAFTING_TABLE, Set.of(plugin.getName().toLowerCase(Locale.ROOT)), Set.of()));
     }
-    nav(v, p, actual, entries.size(), n -> guide(p, n), null);
-    MenuStyle.open(p, v.inventory);
+    var out = new ArrayList<GuideCategory>();
+    var claimed = new HashSet<GuideEntry>();
+    for (var d : defs) {
+      var list = new ArrayList<GuideEntry>();
+      for (var e : pool)
+        if (d.namespaces().contains(e.source().toLowerCase(Locale.ROOT)) || d.recipes().contains(e.id().toLowerCase(Locale.ROOT))) {
+          list.add(e);
+          claimed.add(e);
+        }
+      if (!list.isEmpty()) out.add(new GuideCategory(d.id(), d.name(), d.icon(), list));
+    }
+    var rest = new TreeMap<String, List<GuideEntry>>();
+    for (var e : pool) if (!claimed.contains(e)) rest.computeIfAbsent(e.source(), k -> new ArrayList<>()).add(e);
+    rest.forEach((ns, list) -> out.add(new GuideCategory("ns:" + ns, ns, Material.CRAFTING_TABLE, list)));
+    return out;
   }
 
-  private void guidePreview(Player p, GuideEntry e, int page) {
-    if (e.libraryId() != null) {
-      previewRecipe(p, e.libraryId());
+  /**
+   * The craft guide (owner request, 2026-12-13): one craft at a time over the ItemsAdder background craftguide_menu, arrows page
+   * through the crafts of the current category, slot 47 switches the category. {@code backCommand} (the rest of "/craftguide ...")
+   * makes the Back button appear and run that command.
+   */
+  public void guide(Player p, String backCommand, String categoryId, int index) {
+    var categories = guideCategories(guideEntries(p));
+    int cat = 0;
+    for (int i = 0; i < categories.size(); i++) if (categories.get(i).id().equals(categoryId)) cat = i;
+    var v = view(p, "content.guide-title", Map.of(), who -> plugin.module("crafting"));
+    // The background is the artwork: nothing but the guide's own controls may stand on it.
+    v.inventory.clear();
+    v.clicks.clear();
+    if (!backCommand.isBlank())
+      put(
+          v,
+          GUIDE_BACK,
+          Material.ARROW,
+          "common.back",
+          e -> {
+            p.closeInventory();
+            Bukkit.getScheduler()
+                .runTask(plugin, () -> p.performCommand(backCommand.startsWith("/") ? backCommand.substring(1) : backCommand));
+          });
+    put(v, GUIDE_CLOSE, Material.BARRIER, "gui.close", e -> p.closeInventory());
+    if (categories.isEmpty()) {
+      MenuStyle.open(p, v.inventory);
       return;
     }
-    var v = view(p, "content.guide-preview", Map.of("id", e.id()), who -> plugin.module("crafting"));
+    var category = categories.get(cat);
+    var entries = category.entries();
+    int at = Math.floorMod(index, entries.size());
+    var e = entries.get(at);
     var grid = new ItemStack[9];
-    boolean shapeless = e.recipe() instanceof ShapelessRecipe;
-    if (e.recipe() instanceof ShapedRecipe shaped) {
+    if (e.libraryId() != null) {
+      var c = library.craft(e.libraryId()).orElseThrow().value();
+      for (int i = 0; i < 9; i++) if (c.ingredients().get(i) != null) grid[i] = c.ingredients().get(i).item(lang);
+    } else if (e.recipe() instanceof ShapedRecipe shaped) {
       String[] shape = shaped.getShape();
       for (int row = 0; row < shape.length && row < 3; row++)
         for (int col = 0; col < shape[row].length() && col < 3; col++)
@@ -667,10 +735,40 @@ public final class ContentMenus implements Listener, AutoCloseable {
       var list = loose.getChoiceList();
       for (int i = 0; i < list.size() && i < 9; i++) grid[i] = choiceIcon(list.get(i));
     }
-    for (int i = 0; i < 9; i++) if (grid[i] != null) item(v, GRID[i], grid[i], click -> {});
-    item(v, 24, e.result().clone(), click -> {});
-    put(v, 3, Material.CRAFTING_TABLE, shapeless ? "content.shapeless" : "content.shaped", click -> {});
-    nav(v, p, 0, 0, n -> {}, () -> guide(p, page));
+    for (int i = 0; i < 9; i++) if (grid[i] != null) item(v, GUIDE_GRID[i], grid[i], click -> {});
+    var result = e.result().clone();
+    var meta = result.getItemMeta();
+    if (meta != null) {
+      var lore = new ArrayList<Component>(meta.lore() == null ? List.of() : meta.lore());
+      lore.add(lang.render("gui.separator"));
+      lore.add(lang.render("content.guide-source", Map.of("source", e.source())));
+      lore.add(lang.render("content.guide-counter", Map.of("n", String.valueOf(at + 1), "total", String.valueOf(entries.size()))));
+      meta.lore(lore);
+      result.setItemMeta(meta);
+    }
+    item(v, GUIDE_RESULT, result, click -> {});
+    final int current = cat, here = at;
+    if (entries.size() > 1) {
+      put(v, GUIDE_PREV, Material.ARROW, "gui.previous", click -> guide(p, backCommand, category.id(), here - 1));
+      put(v, GUIDE_NEXT, Material.ARROW, "common.next", click -> guide(p, backCommand, category.id(), here + 1));
+    }
+    var switcher = new ItemStack(category.icon());
+    var sm = switcher.getItemMeta();
+    sm.displayName(lang.render("content.guide-category", Map.of("name", category.name())));
+    sm.lore(
+        List.of(
+            lang.render("content.guide-category-count", Map.of("n", String.valueOf(cat + 1), "total", String.valueOf(categories.size()))),
+            lang.render("gui.separator"),
+            lang.render("content.guide-category-help")));
+    switcher.setItemMeta(sm);
+    item(
+        v,
+        GUIDE_CATEGORY,
+        switcher,
+        click -> {
+          int step = click.isRightClick() ? -1 : 1;
+          guide(p, backCommand, categories.get(Math.floorMod(current + step, categories.size())).id(), 0);
+        });
     MenuStyle.open(p, v.inventory);
   }
 

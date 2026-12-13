@@ -100,7 +100,10 @@ public final class ModuleConfigs {
           fill(legacy, actions);
         }
         fillIn("modules/" + id + "/" + id + ".yml", module, legacy);
-        if (id.equals("calamities")) migrateCalamityClock(module);
+        if (id.equals("calamities")) {
+          migrateCalamityClock(module);
+          migrateCalamityScale(module);
+        }
         if (id.equals("scoreboard")) migrateScoreboard(module);
         if (id.equals("profile")
             && migrateProfileReturns(module)
@@ -766,6 +769,32 @@ public final class ModuleConfigs {
         module.set(root + "duration-minutes", module.getDouble(root + "duration-days") * 20);
       module.set(root + "duration-days", null);
     }
+  }
+
+  /**
+   * 2026-12-12: meteorites and rifts became bigger. Bukkit fills only ABSENT keys, so a live file keeps the old
+   * small numbers forever; a value still equal to the OLD default is replaced, anything the owner edited stays.
+   */
+  static void migrateCalamityScale(YamlConfiguration module) {
+    if (module.getInt("events.scale-version", 0) >= 3) return;
+    Object[][] moves = {
+      {"events.meteor.crater-radius", 4, 8},
+      {"events.meteor.raid-delay-seconds", 300, 90},
+      {"events.rift.length-min", 5, 18},
+      {"events.rift.length-min", 14, 18},
+      {"events.rift.length-max", 7, 26},
+      {"events.rift.length-max", 20, 26},
+      {"events.rift.wave-seconds-min", 20, 10},
+      {"events.rift.wave-seconds-max", 30, 16},
+      {"events.rift.wave-size-min", 3, 5},
+      {"events.rift.wave-size-max", 6, 10},
+      {"events.mob-cap", 8, 16},
+      {"events.global-mob-cap", 28, 40},
+    };
+    for (Object[] m : moves)
+      if (module.contains((String) m[0]) && module.getInt((String) m[0]) == (int) m[1])
+        module.set((String) m[0], m[2]);
+    if (module.isConfigurationSection("events")) module.set("events.scale-version", 3);
   }
 
   /** {@link #fill} that names the file in the error, so the admin knows which one to open. */

@@ -19,4 +19,18 @@ class CalamityMigrationTest {
     ModuleConfigs.migrateCalamityClock(config);
     assertEquals(saved, config.saveToString());
   }
+
+  @Test void scaleMigrationReplacesOnlyOldDefaults() {
+    var config = new YamlConfiguration();
+    config.set("events.meteor.crater-radius", 4);
+    config.set("events.rift.length-min", 6);
+    config.set("events.mob-cap", 8);
+    ModuleConfigs.migrateCalamityScale(config);
+    assertEquals(8, config.getInt("events.meteor.crater-radius"));
+    assertEquals(6, config.getInt("events.rift.length-min"), "an owner's own value stays");
+    assertEquals(16, config.getInt("events.mob-cap"));
+    config.set("events.meteor.crater-radius", 4);
+    ModuleConfigs.migrateCalamityScale(config);
+    assertEquals(4, config.getInt("events.meteor.crater-radius"), "runs once");
+  }
 }
