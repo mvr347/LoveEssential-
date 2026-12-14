@@ -14,6 +14,10 @@ allowed-types:
 max-definitions: 1000
 max-active: 200
 max-route-points: 128
+# 2026-12-14: команды /npc set, /npc path, /npc dialog и /npc here в черновике УЖЕ ОПУБЛИКОВАННОГО NPC публикуют правку сразу.
+# Раньше после каждой команды приходилось писать /npc publish (владелец назвал это лишней морокой). Черновик нового NPC
+# сам не публикуется: иначе NPC появился бы из первой недописанной команды. false возвращает прежнее поведение.
+auto-publish-commands: true
 tracking:
   update-ticks: 2
   max-turn-degrees: 30
