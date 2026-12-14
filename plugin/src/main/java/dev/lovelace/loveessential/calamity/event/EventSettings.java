@@ -120,6 +120,31 @@ public final class EventSettings {
     range(c, "rift.wave-size-min", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.wave-size-max", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.scorch-radius", 0, EventRules.SCORCH_MAX);
+    range(c, "mega.max-active", 0, 2);
+    range(c, "mega.warn-seconds", 5, 300);
+    range(c, "mega.meteor.body-radius", EventRules.MEGA_BODY_MIN, EventRules.MEGA_BODY_MAX);
+    range(c, "mega.meteor.crater-radius", EventRules.CRATER_MIN, EventRules.CRATER_MAX);
+    range(c, "mega.meteor.phases", 2, 10);
+    range(c, "mega.meteor.phase-seconds", 15, 300);
+    range(c, "mega.meteor.phase-raiders", 0, 12);
+    range(c, "mega.meteor.lifetime-minutes", 5, 120);
+    range(c, "mega.rift.length-min", 20, EventRules.MEGA_LENGTH_MAX);
+    range(c, "mega.rift.length-max", 20, EventRules.MEGA_LENGTH_MAX);
+    range(c, "mega.rift.scorch-radius", 0, EventRules.SCORCH_MAX);
+    range(c, "mega.rift.core-hits", EventRules.CORE_HITS_MIN, EventRules.CORE_HITS_MAX);
+    range(c, "mega.rift.guards", EventRules.GUARDS_MIN, EventRules.GUARDS_MAX);
+    range(c, "mega.rift.wardens", EventRules.WARDENS_MIN, EventRules.WARDENS_MAX);
+    range(c, "mega.rift.growths", 1, 20);
+    range(c, "mega.rift.grow-chance", 0, 1);
+    range(c, "mega.rift.eruption-seconds-min", 8, 300);
+    range(c, "mega.rift.eruption-seconds-max", 8, 300);
+    range(c, "mega.rift.lifetime-minutes", 5, 90);
+    range(c, "ritual.cooldown-minutes", 0, 1440);
+    range(c, "ritual.radius", 3, 30);
+    range(c, "ritual.min-players", 1, 10);
+    for (String pair : List.of("mega.rift.length", "mega.rift.eruption-seconds"))
+      if (c.getDouble(pair + "-min", 0) > c.getDouble(pair + "-max", Double.MAX_VALUE))
+        throw new IllegalArgumentException("errors.config");
     for (String pair : List.of("meteor.raiders", "rift.wave-size", "rift.length", "rift.waves-minutes",
         "rift.lifetime-minutes"))
       if (c.getDouble(pair + "-min", 0) > c.getDouble(pair + "-max", Double.MAX_VALUE))

@@ -67,6 +67,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     final Set<UUID> mobs = new HashSet<>();
     final Set<String> paid = new HashSet<>();
     final double offX, offZ;
+    /** A mega event: summoned by a ritual only, much bigger, with a boss at its end. */
+    boolean mega;
     long age;
     /** The plan has been written to the store; nothing is placed before that. */
     boolean armed;
@@ -111,6 +113,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
     int raidRemaining;
     int fires;
     int rim;
+    int megaPhase, megaPhases;
+    long nextPhaseAge;
+    UUID witherId;
+    boolean witherDead;
     BukkitTask fall;
 
     Meteor(String id, Flavour f, World w, int x, int y, int z, Random r) {
@@ -143,6 +149,12 @@ public final class WorldEvents implements Listener, AutoCloseable {
     final List<UUID> guards = new ArrayList<>();
     int guardsTotal, guardsDead;
     boolean finalWave;
+    int baseY, seed, growths, maxGrowths;
+    long nextEruptionAge;
+    boolean wardensOut;
+    /** Columns already dug, {@code (x << 32) ^ z}, so growth never digs one twice. */
+    final Set<Long> columns = new HashSet<>();
+    org.bukkit.block.data.BlockData floorData;
     CompletableFuture<?> holo = CompletableFuture.completedFuture(null);
 
     Rift(String id, Flavour f, World w, int x, int y, int z, Random r) {
@@ -189,6 +201,11 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private long lastRun;
   private long lastSpawnCheck;
   private int sequence;
+  /** The ritual altar (a block at the meteorologist) and the time of the last ritual; both survive restarts. */
+  private Location altar;
+  private long lastRitual;
+  private static final String ALTAR_KEY = "calamity.altar";
+  private static final String RITUAL_KEY = "calamity.ritual";
 
   public WorldEvents(
       LoveEssentialPlugin plugin,
@@ -227,6 +244,14 @@ public final class WorldEvents implements Listener, AutoCloseable {
                       sweepTagged();
                       loaded = true;
                     }));
+    store.profile(STATE_ID, ALTAR_KEY).thenAccept(v -> main.execute(() -> v.ifPresent(this::readAltar)));
+    store.profile(STATE_ID, RITUAL_KEY).thenAccept(v -> main.execute(() -> v.ifPresent(t -> {
+      try {
+        lastRitual = Long.parseLong(t.trim());
+      } catch (NumberFormatException ignored) {
+        // A damaged value only means "no cooldown".
+      }
+    })));
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     if (api != null)
       interaction = api.registerInteraction("calamity:astrologer", 100, this::astrologerClick);
@@ -439,14 +464,18 @@ public final class WorldEvents implements Listener, AutoCloseable {
   }
 
   private Ev create(String kind, Flavour flavour, Location anchor, List<Player> players, boolean now) {
+    return create(kind, flavour, anchor, players, now, false);
+  }
+
+  private Ev create(String kind, Flavour flavour, Location anchor, List<Player> players, boolean now, boolean mega) {
     var e = cfg();
     for (int attempt = 0; attempt < 24; attempt++) {
-      Location spot = pickSpot(flavour, anchor, players, attempt);
+      Location spot = pickSpot(flavour, anchor, players, attempt, mega);
       if (spot == null) continue;
       Ev ev =
           kind.equals("meteor")
-              ? planMeteor(spot.getWorld(), spot.getBlockX(), spot.getBlockZ(), flavour, now)
-              : planRift(spot.getWorld(), spot.getBlockX(), spot.getBlockZ(), flavour, now);
+              ? planMeteor(spot.getWorld(), spot.getBlockX(), spot.getBlockZ(), flavour, now, mega)
+              : planRift(spot.getWorld(), spot.getBlockX(), spot.getBlockZ(), flavour, now, mega);
       if (ev == null) continue;
       if (ev instanceof Meteor m) meteors.add(m);
       else rifts.add((Rift) ev);
@@ -458,12 +487,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return null;
   }
 
-  private Location pickSpot(Flavour flavour, Location anchor, List<Player> players, int attempt) {
+  private Location pickSpot(Flavour flavour, Location anchor, List<Player> players, int attempt, boolean mega) {
     var e = cfg();
     double min = e.d("site.min-distance", 25), max = e.d("site.max-distance", 45);
     if (anchor != null) {
       // 2026-12-12: the ring widens with every failed attempt, so a crowded area still finds some free ground.
-      double angle = random.nextDouble() * Math.PI * 2, d = 28 + random.nextDouble() * (20 + attempt * 4);
+      // A mega event reaches 28+ blocks from its middle, so its ring starts farther: the altar must not end up inside the gash.
+      double angle = random.nextDouble() * Math.PI * 2, d = (mega ? 60 : 28) + random.nextDouble() * (20 + attempt * 4);
       return new Location(
           anchor.getWorld(), anchor.getX() + Math.cos(angle) * d, 64, anchor.getZ() + Math.sin(angle) * d);
     }
@@ -538,13 +568,14 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return true;
   }
 
-  private Meteor planMeteor(World w, int cx, int cz, Flavour flavour, boolean now) {
+  private Meteor planMeteor(World w, int cx, int cz, Flavour flavour, boolean now, boolean mega) {
     var e = cfg();
-    int r = EventRules.craterRadius(e.i("meteor.crater-radius", 8));
+    int r = EventRules.craterRadius(mega ? e.i("mega.meteor.crater-radius", 10) : e.i("meteor.crater-radius", 8));
     int fire = Math.clamp(e.i("meteor.ignite-radius", 3), 1, EventRules.DEGRADE_MAX);
     if (!freeSite(w, cx, cz, r + fire + 1)) return null;
     int topC = top(w, cx, cz);
     var m = new Meteor(nextId(), flavour, w, cx, topC, cz, random);
+    m.mega = mega;
     m.rim = r;
     int maxDepth = (int) Math.ceil(r * 0.6);
     // A column that cannot be dug (water, a tree, a chest) is skipped instead of cancelling the whole crater;
@@ -567,7 +598,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       }
     if (skipped > total * 0.2) return null;
     // 2026-12-13: the meteorite itself is a ball about 10 blocks across, half buried in the crater; its top block is the core.
-    int br = Math.clamp(e.i("meteor.body-radius", 5), 2, 8);
+    int br = mega ? EventRules.megaBody(e.i("mega.meteor.body-radius", 10)) : Math.clamp(e.i("meteor.body-radius", 5), 2, 8);
     int bcy = topC - maxDepth + br - 1;
     var hotBody = Material.matchMaterial(e.s("meteor.hot-material", "MAGMA_BLOCK"));
     var shellData = (hotBody != null && hotBody.isBlock() ? hotBody : Material.MAGMA_BLOCK).createBlockData();
@@ -590,9 +621,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
     var hot = Material.matchMaterial(e.s("meteor.hot-material", "MAGMA_BLOCK"));
     m.ledger.plan(core, (hot != null && hot.isBlock() ? hot : Material.MAGMA_BLOCK).createBlockData());
     boolean loud = flavour == Flavour.LOUD;
-    m.warnMs = loud && !now ? e.i("meteor.warn-seconds", 75) * 1000L : 0;
-    m.fallMs = loud ? 4000 : 0;
-    m.lifetimeMs = m.warnMs + e.i("meteor.lifetime-minutes", 25) * 60_000L;
+    m.warnMs = loud && !now ? (mega ? e.i("mega.warn-seconds", 30) : e.i("meteor.warn-seconds", 75)) * 1000L : 0;
+    m.fallMs = loud ? (mega ? 7000 : 4000) : 0;
+    m.lifetimeMs = m.warnMs + (mega ? e.i("mega.meteor.lifetime-minutes", 30) : e.i("meteor.lifetime-minutes", 25)) * 60_000L;
+    m.megaPhases = mega ? Math.clamp(e.i("mega.meteor.phases", 5), 2, 10) : 0;
     m.cool = new EventRules.ProgressMeter(EventRules.coolMillis(e.i("meteor.cool-seconds", 14)));
     return m;
   }
@@ -605,43 +637,42 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return above.getType().isAir() || (!above.isLiquid() && above.isPassable() && !(above.getState(false) instanceof TileState));
   }
 
-  private Rift planRift(World w, int x0, int z0, Flavour flavour, boolean now) {
+  private Rift planRift(World w, int x0, int z0, Flavour flavour, boolean now, boolean mega) {
     var e = cfg();
-    int lo = Math.clamp(e.i("rift.length-min", 18), EventRules.RIFT_LENGTH_MIN, EventRules.RIFT_LENGTH_MAX);
-    int hi = Math.clamp(e.i("rift.length-max", 26), lo, EventRules.RIFT_LENGTH_MAX);
+    int lengthMax = mega ? EventRules.MEGA_LENGTH_MAX : EventRules.RIFT_LENGTH_MAX;
+    int lo = Math.clamp(mega ? e.i("mega.rift.length-min", 40) : e.i("rift.length-min", 18), EventRules.RIFT_LENGTH_MIN, lengthMax);
+    int hi = Math.clamp(mega ? e.i("mega.rift.length-max", 56) : e.i("rift.length-max", 26), lo, lengthMax);
     int length = lo + random.nextInt(hi - lo + 1);
     boolean axisX = random.nextBoolean();
-    int scorch = EventRules.scorchRadius(e.i("rift.scorch-radius", 6));
+    int scorch = EventRules.scorchRadius(mega ? e.i("mega.rift.scorch-radius", 14) : e.i("rift.scorch-radius", 6));
     int area = scorch + length / 2 + 6;
     if (!freeSite(w, x0, z0, area)) return null;
     var floor = floorData(e);
     int t0 = top(w, x0, z0);
     var r = new Rift(nextId(), flavour, w, x0, t0, z0, random);
     r.axisX = axisX;
+    r.mega = mega;
+    r.baseY = t0;
+    r.floorData = floor;
     int seed = random.nextInt();
+    r.seed = seed;
+    int wide = mega ? 6 : 3;
     // 2026-12-12: a jagged gash, not a one-block line: 3-5 blocks wide, deepest in the middle. A random walk of the centre
     // line bends it; a column that cannot be dug is skipped, the rift is refused only if too little is left.
     // 2026-12-14: the depth is no longer a smooth slope (owner: "looks even"): noise and pits, 3..12 blocks.
     var seen = new HashSet<Long>();
     int lateral = 0, wanted = 0;
     for (int i = -length / 2; i <= length / 2; i++) {
-      lateral = Math.clamp(lateral + random.nextInt(3) - 1, -3, 3);
+      lateral = Math.clamp(lateral + random.nextInt(3) - 1, -wide, wide);
       double along = 1 - Math.abs(i) / (length / 2.0 + 1);
-      int half = random.nextInt(4) == 0 ? 2 : 1;
+      int half = mega ? 3 + random.nextInt(2) : random.nextInt(4) == 0 ? 2 : 1;
       for (int k = -half; k <= half; k++) {
-        if (Math.abs(k) == 2 && random.nextBoolean()) continue;
+        if (Math.abs(k) == half && half >= 2 && random.nextBoolean()) continue;
         int x = x0 + (axisX ? i : lateral + k), z = z0 + (axisX ? lateral + k : i);
         if (!seen.add(((long) x << 32) ^ (z & 0xffffffffL))) continue;
         wanted++;
-        int t = top(w, x, z);
-        int d = Math.clamp(EventRules.riftDepth(seed, along, i, k) - (Math.abs(k) == half && half == 2 ? 1 : 0),
-            EventRules.RIFT_DEPTH_MIN, EventRules.RIFT_DEPTH_MAX);
-        if (Math.abs(t - t0) > 3 || !diggable(w, x, t, z, d) || !solidFloor(w, x, t - d, z) || nearLiquid(w, x, t, z, d)) continue;
-        for (int dy = 0; dy < d; dy++) r.ledger.plan(w.getBlockAt(x, t - dy, z), Material.AIR.createBlockData());
-        r.ledger.plan(w.getBlockAt(x, t - d, z), floor);
-        clearAbove(w.getBlockAt(x, t + 1, z), r.ledger);
-        // {x, lowest air y, z, surface y}: the floor is at [1] - 1 and the open pit spans [1]..[3].
-        r.cells.add(new int[] {x, t - d + 1, z, t});
+        int d = riftColumnDepth(seed, along, i, k, half, mega);
+        if (digColumn(r, x, z, d, t0)) r.columns.add(((long) x << 32) ^ (z & 0xffffffffL));
       }
     }
     if (r.cells.size() < Math.max(10, wanted * 0.6)) return null;
@@ -653,18 +684,19 @@ public final class WorldEvents implements Listener, AutoCloseable {
     var coreBlock = w.getBlockAt(deepest[0], deepest[1] - 1, deepest[2]);
     r.ledger.plan(coreBlock, (coreMaterial != null && coreMaterial.isBlock() ? coreMaterial : Material.MAGMA_BLOCK).createBlockData());
     r.core = new int[] {coreBlock.getX(), coreBlock.getY(), coreBlock.getZ()};
-    r.coreMax = EventRules.coreHits(e.i("rift.core-hits", 8));
-    r.guardsTotal = EventRules.guards(e.i("rift.guards", 3));
-    scorchGround(w, r, scorch);
+    r.coreMax = EventRules.coreHits(mega ? e.i("mega.rift.core-hits", 14) : e.i("rift.core-hits", 8));
+    r.guardsTotal = EventRules.guards(mega ? e.i("mega.rift.guards", 4) : e.i("rift.guards", 3));
+    r.maxGrowths = mega ? Math.clamp(e.i("mega.rift.growths", 8), 1, 20) : 0;
+    scorchGround(w, r, scorch, r.cells);
     // The hologram, the groans and waves use the middle of the cells, not the first column tried.
     var mid = r.cells.get(r.cells.size() / 2);
     r.x = mid[0];
     r.y = mid[3];
     r.z = mid[2];
     boolean loud = flavour == Flavour.LOUD;
-    r.warnMs = loud && !now ? e.i("rift.warn-seconds", 60) * 1000L : 0;
-    r.lifetimeMs = minutes(e, "rift.lifetime-minutes", 8, 12);
-    r.wavesMs = Math.min(r.lifetimeMs, minutes(e, "rift.waves-minutes", 5, 10));
+    r.warnMs = loud && !now ? (mega ? e.i("mega.warn-seconds", 30) : e.i("rift.warn-seconds", 60)) * 1000L : 0;
+    r.lifetimeMs = mega ? Math.round(e.d("mega.rift.lifetime-minutes", 30) * 60_000) : minutes(e, "rift.lifetime-minutes", 8, 12);
+    r.wavesMs = Math.min(r.lifetimeMs, mega ? r.lifetimeMs * 3 / 4 : minutes(e, "rift.waves-minutes", 5, 10));
     r.closingMs = 20_000;
     r.lingerMs = e.i("rift.sealed-linger-seconds", 60) * 1000L;
     return r;
@@ -675,7 +707,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
    * {@code radius} of any cell turns into the scorch palette, thinning out with distance. Planned in the same
    * ledger, so it comes back with the rift.
    */
-  private void scorchGround(World w, Rift r, int radius) {
+  private void scorchGround(World w, Rift r, int radius, List<int[]> from) {
     if (radius <= 0) return;
     var palette = new ArrayList<org.bukkit.block.data.BlockData>();
     for (String name : cfg().list("rift.scorch-palette", List.of("BLACKSTONE", "BLACKSTONE", "COBBLED_DEEPSLATE"))) {
@@ -687,7 +719,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     for (int[] c : r.cells) cellColumns.add(((long) c[0] << 32) ^ (c[2] & 0xffffffffL));
     // Nearest cell of every column in reach: {distance, surface y of that cell}.
     var reach = new HashMap<Long, double[]>();
-    for (int[] c : r.cells)
+    for (int[] c : from)
       for (int dx = -radius; dx <= radius; dx++)
         for (int dz = -radius; dz <= radius; dz++) {
           int x = c[0] + dx, z = c[2] + dz;
@@ -709,6 +741,25 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (!clearAbove(w.getBlockAt(x, t + 1, z), r.ledger)) continue;
       r.ledger.plan(block, palette.get(random.nextInt(palette.size())));
     }
+  }
+
+  /** Depth of one column; a mega rift is deeper and, as before, its outer edge column is a block shallower. */
+  private static int riftColumnDepth(int seed, double along, int i, int k, int half, boolean mega) {
+    int d = EventRules.riftDepth(seed, along, i, k) + (mega ? 4 : 0) - (Math.abs(k) == half && half == 2 ? 1 : 0);
+    return Math.clamp(d, EventRules.RIFT_DEPTH_MIN, mega ? EventRules.MEGA_DEPTH_MAX : EventRules.RIFT_DEPTH_MAX);
+  }
+
+  /** Plans one column of the gash; false when it cannot be dug (too steep, liquid next to it, no floor). */
+  private boolean digColumn(Rift r, int x, int z, int d, int baseY) {
+    var w = r.world;
+    int t = top(w, x, z);
+    if (Math.abs(t - baseY) > 3 || !diggable(w, x, t, z, d) || !solidFloor(w, x, t - d, z) || nearLiquid(w, x, t, z, d)) return false;
+    for (int dy = 0; dy < d; dy++) r.ledger.plan(w.getBlockAt(x, t - dy, z), Material.AIR.createBlockData());
+    r.ledger.plan(w.getBlockAt(x, t - d, z), r.floorData);
+    clearAbove(w.getBlockAt(x, t + 1, z), r.ledger);
+    // {x, lowest air y, z, surface y}: the floor is at [1] - 1 and the open pit spans [1]..[3].
+    r.cells.add(new int[] {x, t - d + 1, z, t});
+    return true;
   }
 
   private static boolean solidFloor(World w, int x, int y, int z) {
@@ -873,7 +924,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
       ambient(m);
       // 2026-12-14: one splash no longer cools it (owner): a share of the whole body (meteor.cool-wet-fraction) has to stay
       // wet for meteor.cool-seconds, checked once a second; the meter melts when the water goes.
-      if (m.cooledAge < 0 && m.age - m.wetCheckAge >= 1000) {
+      if (m.mega) megaTick(m, players);
+      // A mega meteorite does not cool while its Wither lives: the fight comes first.
+      if (m.cooledAge < 0 && (!m.mega || m.witherDead) && m.age - m.wetCheckAge >= 1000) {
         long step = m.age - m.wetCheckAge;
         m.wetCheckAge = m.age;
         int wet = wetBlocks(m);
@@ -952,6 +1005,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (m.flavour == Flavour.LOUD) sound(at, Sound.ENTITY_GENERIC_EXPLODE, 4f, 0.6f);
     boolean loud = m.flavour == Flavour.LOUD;
     m.raidPlanned = CalamityRules.roll(e.d(loud ? "meteor.raid-chance-loud" : "meteor.raid-chance-quiet", loud ? 1 : 0.5), random);
+    if (m.mega) m.nextPhaseAge = m.age + e.i("mega.meteor.phase-seconds", 40) * 1000L;
     m.raidAt = m.age + e.i("meteor.raid-delay-seconds", 5) * 1000L;
     m.raidEndAge = m.raidAt + e.i("meteor.raid-duration-seconds", 240) * 1000L;
     if (loud) announceLoud(m, "calamity.meteor-impact");
@@ -1281,6 +1335,274 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return true;
   }
 
+
+  // ---------------------------------------------------------------- mega meteorite
+
+  private static final String BOSS_TAG = "loveessential_calamity_boss";
+
+  /**
+   * 2026-12-14: a mega meteorite breaks apart in phases (owner): every {@code phase-seconds} a blast, a push, a wedge of its body
+   * gone (through the ledger, so it all comes back) and a burst of raiders; the last phase splits it and a Wither climbs out.
+   */
+  private void megaTick(Meteor m, List<Player> players) {
+    if (m.witherDead || m.cooledAge >= 0) return;
+    if (m.megaPhase >= m.megaPhases) {
+      // All phases are over: only keep the boss alive (a chunk unload removes it without a death).
+      if (m.age >= m.nextPhaseAge) {
+        m.nextPhaseAge = m.age + 5000;
+        var boss = m.witherId == null ? null : Bukkit.getEntity(m.witherId);
+        if (boss == null || !boss.isValid()) spawnWither(m);
+      }
+      return;
+    }
+    if (m.age < m.nextPhaseAge || !playerNear(m, 120)) return;
+    var e = cfg();
+    m.megaPhase++;
+    m.nextPhaseAge = m.age + Math.max(5, e.i("mega.meteor.phase-seconds", 40)) * 1000L;
+    boolean last = m.megaPhase >= m.megaPhases;
+    var at = m.center().add(0, m.rim * 0.3, 0);
+    particles(at, Particle.EXPLOSION_EMITTER, 3, m.rim * 0.4, 0);
+    particles(at, Particle.LAVA, 60, m.rim * 0.5, 0);
+    particles(at, Particle.LARGE_SMOKE, 80, m.rim * 0.5, 0.06);
+    sound(at, Sound.ENTITY_GENERIC_EXPLODE, 5f, 0.5f);
+    sound(at, Sound.ENTITY_WARDEN_SONIC_BOOM, 4f, 0.6f);
+    shake(m.center(), m.rim * 6.0, 8);
+    for (Player p : near(m.world, m.coreX, m.coreZ, m.rim + 8)) {
+      var away = p.getLocation().toVector().subtract(m.center().toVector()).setY(0);
+      if (away.lengthSquared() < 0.01) away = new org.bukkit.util.Vector(1, 0, 0);
+      p.setVelocity(away.normalize().multiply(1.0).setY(0.5));
+      if (p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE) p.damage(e.d("mega.meteor.shock-damage", 4));
+    }
+    // A wedge of the body goes: the planned blocks are saved first, then removed bottom-up in three batches.
+    int n = EventRules.phaseBlocks(m.body.size(), m.megaPhase, m.megaPhases);
+    var pool = new ArrayList<>(m.body);
+    Collections.shuffle(pool, random);
+    for (int i = 0; i < Math.min(n, pool.size()); i++) {
+      int[] b = pool.get(i);
+      m.ledger.plan(m.world.getBlockAt(b[0], b[1], b[2]), Material.AIR.createBlockData());
+      m.body.remove(b);
+    }
+    commitStaged(m, (a, c) -> Integer.compare(c[1], a[1]), 3, 4,
+        (i, steps) -> {
+          particles(m.center().add(0, m.rim * 0.5, 0), Particle.EXPLOSION, 6, m.rim * 0.5, 0);
+          sound(m.center(), Sound.BLOCK_DEEPSLATE_BREAK, 3f, 0.5f);
+        },
+        () -> {});
+    int burst = Math.min(e.i("mega.meteor.phase-raiders", 5), globalRoom());
+    for (int i = 0; i < burst; i++) {
+      var spot = spawnSpot(m.world, m.coreX, m.coreZ, m.rim + 2, m.rim + 10);
+      if (spot != null) spawnRaider(m, spot);
+    }
+    for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150)))
+      lang.send(p, last ? "calamity.mega-meteor-split" : "calamity.mega-meteor-phase",
+          Map.of("phase", Integer.toString(m.megaPhase), "phases", Integer.toString(m.megaPhases)));
+    if (last) {
+      m.nextPhaseAge = m.age + 6000;
+      Bukkit.getScheduler().runTaskLater(plugin, () -> {
+        if (!closed && meteors.contains(m) && !m.witherDead) spawnWither(m);
+      }, 40);
+    }
+  }
+
+  private void spawnWither(Meteor m) {
+    var at = m.center().add(0, 4, 0);
+    var entity = m.world.spawnEntity(at, EntityType.WITHER, CreatureSpawnEvent.SpawnReason.CUSTOM);
+    tag(m, entity);
+    entity.addScoreboardTag(BOSS_TAG);
+    m.witherId = entity.getUniqueId();
+    particles(at, Particle.EXPLOSION_EMITTER, 2, 1, 0);
+    sound(at, Sound.ENTITY_WITHER_SPAWN, 4f, 0.7f);
+    if (entity instanceof LivingEntity living) {
+      noDrops(living);
+      living.setRemoveWhenFarAway(false);
+      living.customName(lang.render("calamity.mega-wither-name", Map.of()));
+      buff(living, cfg().d("mega.meteor.wither-health-bonus", 0.5), cfg().d("mega.meteor.wither-damage-bonus", 0.3));
+    }
+    if (entity instanceof Mob mob) {
+      var target = nearestPlayer(at, 60);
+      if (target != null) mob.setTarget(target);
+    }
+    for (Player p : near(m.world, m.x, m.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.mega-wither");
+  }
+
+  /** The boss drops nothing of its own; its death pays everyone who fought near the meteorite from the mega table. */
+  @EventHandler(priority = EventPriority.HIGHEST)
+  public void bossDeath(EntityDeathEvent event) {
+    var entity = event.getEntity();
+    if (!entity.getScoreboardTags().contains(BOSS_TAG)) return;
+    event.getDrops().clear();
+    event.setDroppedExp(0);
+    for (Meteor m : meteors) {
+      if (!entity.getUniqueId().equals(m.witherId) || m.witherDead) continue;
+      m.witherDead = true;
+      m.mobs.remove(entity.getUniqueId());
+      var killer = entity.getKiller();
+      if (killer != null) m.participants.add(killer.getUniqueId());
+      var e = cfg();
+      double radius = Math.pow(e.d("loot.seal-radius", 24) * 2, 2);
+      int max = Math.max(1, e.i("loot.seal-max-players", 4)), given = 0;
+      for (UUID id : m.participants) {
+        var p = Bukkit.getPlayer(id);
+        if (p == null || !p.getWorld().equals(m.world) || p.getLocation().distanceSquared(m.center()) > radius) continue;
+        if (given++ >= max) break;
+        int scrap = e.i("mega.loot-scrap", 3);
+        p.getInventory().addItem(new ItemStack(Material.NETHERITE_SCRAP, scrap)).values()
+            .forEach(left -> p.getWorld().dropItemNaturally(p.getLocation(), left));
+        p.giveExp(e.i("mega.loot-xp", 200));
+        giveExtra("loot.mega-meteor-extra", m, p, null);
+      }
+      for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150))) lang.send(p, "calamity.mega-wither-dead");
+    }
+  }
+
+  /**
+   * Whether an entity (or the shooter of a projectile) belongs to an event: such a thing never breaks blocks. The Wither of a mega
+   * meteorite would otherwise tear holes in the world that the ledger knows nothing about.
+   */
+  private boolean eventBorn(Entity entity) {
+    if (entity == null) return false;
+    if (entity.getPersistentDataContainer().has(tagKey, PersistentDataType.STRING)) return true;
+    return entity instanceof Projectile projectile
+        && projectile.getShooter() instanceof Entity shooter
+        && shooter.getPersistentDataContainer().has(tagKey, PersistentDataType.STRING);
+  }
+
+  @EventHandler(priority = EventPriority.HIGH)
+  public void bornExplodes(EntityExplodeEvent event) {
+    if (eventBorn(event.getEntity())) event.blockList().clear();
+  }
+
+  @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+  public void bornChanges(EntityChangeBlockEvent event) {
+    if (event.getEntity() instanceof Wither && eventBorn(event.getEntity())) event.setCancelled(true);
+  }
+
+  // ---------------------------------------------------------------- mega rift
+
+  /**
+   * 2026-12-14: a mega rift erupts every {@code eruption-seconds}: a blast and lava debris burn whoever stands near, and every eruption
+   * may tear the gash wider (lengthwise or to the side). Once it has grown to its limit, Wardens climb out and join the guards.
+   */
+  private void megaRift(Rift r) {
+    if (r.sealedAge >= 0 || r.age < r.nextEruptionAge || !siteLoaded(r) || r.cells.isEmpty()) return;
+    var e = cfg();
+    r.nextEruptionAge = r.age + EventRules.waveDelayMillis(e.i("mega.rift.eruption-seconds-min", 14), e.i("mega.rift.eruption-seconds-max", 26), random);
+    var cell = r.cells.get(random.nextInt(r.cells.size()));
+    var top = new Location(r.world, cell[0] + 0.5, cell[3] + 1, cell[2] + 0.5);
+    particles(top, Particle.EXPLOSION_EMITTER, 2, 1, 0);
+    particles(top, Particle.LAVA, 50, 2, 0);
+    particles(top, Particle.FLAME, 60, 1.5, 0.4);
+    particles(top, Particle.LARGE_SMOKE, 50, 1.5, 0.1);
+    sound(top, Sound.ENTITY_GENERIC_EXPLODE, 4f, 0.5f);
+    sound(top, Sound.ENTITY_ENDER_DRAGON_GROWL, 2f, 0.5f);
+    shake(top, 48, 4);
+    for (Player p : near(r.world, top.getX(), top.getZ(), 7)) {
+      if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) continue;
+      p.setFireTicks(Math.max(p.getFireTicks(), 100));
+      p.damage(e.d("mega.rift.eruption-damage", 6));
+      p.setVelocity(new org.bukkit.util.Vector(0, 0.9, 0));
+    }
+    for (int i = 0; i < 10; i++) {
+      double angle = random.nextDouble() * Math.PI * 2, speed = 0.3 + random.nextDouble() * 0.5;
+      var falling = r.world.spawn(top, FallingBlock.class, fb -> {
+        fb.setBlockData((random.nextBoolean() ? Material.MAGMA_BLOCK : Material.BLACKSTONE).createBlockData());
+        fb.setDropItem(false);
+        fb.setHurtEntities(true);
+        fb.addScoreboardTag(DEBRIS_TAG);
+        fb.setVelocity(new org.bukkit.util.Vector(Math.cos(angle) * speed, 0.8 + random.nextDouble() * 0.6, Math.sin(angle) * speed));
+      });
+      Bukkit.getScheduler().runTaskLater(plugin, falling::remove, 100);
+    }
+    if (r.growths < r.maxGrowths && CalamityRules.roll(e.d("mega.rift.grow-chance", 0.7), random)) {
+      r.growths++;
+      growRift(r);
+      if (r.growths >= r.maxGrowths) releaseWardens(r);
+    }
+  }
+
+  /** Digs a new strip at one end of the gash (or along its side) through the ledger, so sealing and rollback still cover it. */
+  private void growRift(Rift r) {
+    int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE, sideMin = Integer.MAX_VALUE, sideMax = Integer.MIN_VALUE;
+    for (int[] c : r.cells) {
+      int along = r.axisX ? c[0] : c[2], side = r.axisX ? c[2] : c[0];
+      min = Math.min(min, along);
+      max = Math.max(max, along);
+      sideMin = Math.min(sideMin, side);
+      sideMax = Math.max(sideMax, side);
+    }
+    boolean lengthwise = random.nextBoolean();
+    int dir = random.nextBoolean() ? 1 : -1;
+    int strip = 6, half = 3;
+    var fresh = new ArrayList<int[]>();
+    int before = r.cells.size();
+    if (lengthwise) {
+      int start = dir > 0 ? max + 1 : min - 1;
+      int mid = (sideMin + sideMax) / 2;
+      for (int i = 0; i < strip; i++)
+        for (int k = -half; k <= half; k++) growColumn(r, start + dir * i, mid + k, i, k, half);
+    } else {
+      int start = dir > 0 ? sideMax + 1 : sideMin - 1;
+      int mid = (min + max) / 2;
+      // Sideways growth is a shorter, wider bite out of the middle of the gash.
+      for (int i = 0; i < strip / 2; i++)
+        for (int k = -(half + 4); k <= half + 4; k++) growColumn(r, mid + k, start + dir * i, i, k, half);
+    }
+    for (int i = before; i < r.cells.size(); i++) fresh.add(r.cells.get(i));
+    if (fresh.isEmpty()) return;
+    r.chunks = null; // the footprint grew: the loaded-chunk cache must be rebuilt
+    scorchGround(r.world, r, EventRules.scorchRadius(cfg().i("mega.rift.scorch-radius", 14)), fresh);
+    commitStaged(r, (a, c) -> Integer.compare(c[1], a[1]), 4, 5,
+        (i, steps) -> {
+          var c = fresh.get(Math.min(fresh.size() - 1, i * fresh.size() / Math.max(1, steps)));
+          var at = new Location(r.world, c[0] + 0.5, c[3] + 1, c[2] + 0.5);
+          particles(at, Particle.EXPLOSION, 4, 1.2, 0);
+          particles(at, Particle.LAVA, 20, 1.2, 0);
+          sound(at, Sound.BLOCK_DEEPSLATE_BREAK, 3f, 0.5f);
+        },
+        () -> {});
+    for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.mega-rift-grows");
+  }
+
+  /** {@code a}/{@code b} are the coordinates along and across the gash (swapped back to x/z by the axis). */
+  private void growColumn(Rift r, int a, int b, int i, int k, int half) {
+    int x = r.axisX ? a : b, z = r.axisX ? b : a;
+    if (!r.columns.add(((long) x << 32) ^ (z & 0xffffffffL))) return;
+    if (!r.world.isChunkLoaded((x - 1) >> 4, (z - 1) >> 4) || !r.world.isChunkLoaded((x + 1) >> 4, (z + 1) >> 4)) return;
+    if (love.claimed(new Location(r.world, x, r.baseY, z))) return;
+    int d = riftColumnDepth(r.seed, 0.5, i, k, half, true);
+    digColumn(r, x, z, d, r.baseY);
+  }
+
+  /** At its largest the rift lets out several Wardens: they are guards too, so the core stays shut until they are dead. */
+  private void releaseWardens(Rift r) {
+    if (r.wardensOut || r.sealedAge >= 0) return;
+    r.wardensOut = true;
+    int n = EventRules.wardens(cfg().i("mega.rift.wardens", 2));
+    int out = 0;
+    for (int i = 0; i < n && !r.cells.isEmpty(); i++) {
+      var cell = r.cells.get(random.nextInt(r.cells.size()));
+      var at = spawnSpot(r.world, cell[0], cell[2], 0, 5);
+      if (at == null) continue;
+      var entity = r.world.spawnEntity(at, EntityType.WARDEN, CreatureSpawnEvent.SpawnReason.CUSTOM);
+      tag(r, entity);
+      entity.addScoreboardTag(GUARD_TAG);
+      r.guards.add(entity.getUniqueId());
+      if (entity instanceof LivingEntity living) {
+        noDrops(living);
+        living.setRemoveWhenFarAway(false);
+      }
+      if (entity instanceof Mob mob) {
+        var target = nearestPlayer(at, 60);
+        if (target != null) mob.setTarget(target);
+      }
+      particles(at, Particle.SOUL_FIRE_FLAME, 40, 1, 0.1);
+      sound(at, Sound.ENTITY_WARDEN_EMERGE, 4f, 0.8f);
+      out++;
+    }
+    r.guardsTotal += out;
+    for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.mega-rift-wardens");
+  }
+
   // ---------------------------------------------------------------- rift
 
   private void advance(Rift r, long dt, List<Player> players) {
@@ -1328,6 +1650,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       r.nextGuardAge = r.age + 5000;
       keepGuards(r);
     }
+    if (r.mega) megaRift(r);
   }
 
   private void enterRift(Rift r, RiftStage stage) {
@@ -1350,6 +1673,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     r.nextWaveAge = r.age + 6000 + EventRules.waveDelayMillis(e.i("rift.wave-seconds-min", 20), e.i("rift.wave-seconds-max", 30), random);
     r.nextGroanAge = r.age + 10_000;
     r.nextGuardAge = r.age + 3000;
+    if (r.mega) r.nextEruptionAge = r.age + 12_000 + EventRules.waveDelayMillis(e.i("mega.rift.eruption-seconds-min", 14), e.i("mega.rift.eruption-seconds-max", 26), random);
     hologram(r, "calamity.rift-holo-open");
     boolean loud = r.flavour == Flavour.LOUD;
     if (loud) sound(r.center(), Sound.ENTITY_WARDEN_NEARBY_CLOSER, 3f, 0.5f);
@@ -1630,11 +1954,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (p.getLocation().distanceSquared(r.center()) > Math.pow(e.d("loot.seal-radius", 24), 2)) continue;
       if (given++ >= max) break;
       int scrap = e.i("loot.seal-scrap-min", 1) + random.nextInt(Math.max(1, e.i("loot.seal-scrap-max", 2) - e.i("loot.seal-scrap-min", 1) + 1));
+      if (r.mega) scrap *= 3;
       var drop = p.getInventory().addItem(new ItemStack(Material.NETHERITE_SCRAP, scrap));
       drop.values().forEach(left -> p.getWorld().dropItemNaturally(p.getLocation(), left));
       p.giveExp(e.i("loot.seal-xp", 40));
       lang.send(p, "calamity.rift-reward", Map.of("n", Integer.toString(scrap)));
       giveExtra("loot.rift-extra", r, p, null);
+      if (r.mega) giveExtra("loot.mega-rift-extra", r, p, null);
     }
   }
 
@@ -2166,6 +2492,193 @@ public final class WorldEvents implements Listener, AutoCloseable {
     }
   }
 
+
+  // ---------------------------------------------------------------- ritual of summoning (mega events)
+
+  private NamespacedKey sealKey() {
+    return new NamespacedKey(plugin, "calamity_seal");
+  }
+
+  private void readAltar(String text) {
+    var parts = text.split(";");
+    if (parts.length != 4) return;
+    var w = Bukkit.getWorld(parts[0]);
+    if (w == null) return;
+    try {
+      altar = new Location(w, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+    } catch (NumberFormatException ignored) {
+      // An unreadable altar is simply "not set".
+    }
+  }
+
+  private void saveAltar() {
+    store.profile(STATE_ID, ALTAR_KEY, altar == null ? "" : altar.getWorld().getName() + ";" + altar.getBlockX() + ";" + altar.getBlockY() + ";" + altar.getBlockZ());
+  }
+
+  /** A seal for one kind of mega event ({@code meteor} or {@code rift}); spent on the altar. */
+  public ItemStack seal(String kind) {
+    var item = new ItemStack(Material.NETHER_STAR);
+    var meta = item.getItemMeta();
+    meta.displayName(lang.render("calamity.seal-name-" + kind, Map.of()).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+    meta.lore(List.of(
+        lang.render("calamity.seal-lore-" + kind, Map.of()).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false),
+        lang.render("calamity.seal-lore-use", Map.of()).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false)));
+    meta.setEnchantmentGlintOverride(true);
+    meta.getPersistentDataContainer().set(sealKey(), PersistentDataType.STRING, kind);
+    item.setItemMeta(meta);
+    return item;
+  }
+
+  private String sealKind(ItemStack item) {
+    if (item == null || !item.hasItemMeta()) return null;
+    String kind = item.getItemMeta().getPersistentDataContainer().get(sealKey(), PersistentDataType.STRING);
+    return "meteor".equals(kind) || "rift".equals(kind) ? kind : null;
+  }
+
+  private int megaCount() {
+    int n = 0;
+    for (Ev ev : all()) if (ev instanceof Meteor m ? m.mega : ((Rift) ev).mega) n++;
+    return n;
+  }
+
+  private boolean sameBlock(Location a, Block b) {
+    return a != null && a.getWorld().equals(b.getWorld()) && a.getBlockX() == b.getX() && a.getBlockY() == b.getY() && a.getBlockZ() == b.getZ();
+  }
+
+  /** A right click on the altar with a seal starts the ritual; without a seal it only tells what is needed. */
+  @EventHandler(priority = EventPriority.HIGH)
+  public void altarClick(PlayerInteractEvent event) {
+    if (closed || altar == null || event.getHand() != EquipmentSlot.HAND || event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
+    var block = event.getClickedBlock();
+    if (block == null || !sameBlock(altar, block)) return;
+    var p = event.getPlayer();
+    String kind = sealKind(event.getItem());
+    event.setCancelled(true);
+    if (kind == null) {
+      if (!quiet(p)) lang.send(p, "calamity.altar-hint");
+      return;
+    }
+    ritual(p, kind, event.getItem());
+  }
+
+  /**
+   * Order matters (a refused ritual costs nothing): every condition is checked first, then the event is created, and only after that
+   * the coins, the items and the seal are taken. If the charge fails after all, the just-created event is undone.
+   */
+  private void ritual(Player p, String kind, ItemStack seal) {
+    var e = cfg();
+    if (!plugin.module("calamities")) return;
+    long now = clock.getAsLong();
+    var denominations = love.economy().map(dev.lovelace.lovecore.api.economy.LoveEconomy::allDenominations).orElse(null);
+    long coins = 0;
+    try {
+      coins = Math.max(0, dev.lovelace.lovecore.api.economy.MoneyParser.parse(e.s("ritual.cost-coins", "20g"), denominations == null ? dev.lovelace.lovecore.api.economy.MoneyParser.STANDARD : denominations));
+    } catch (IllegalArgumentException | ArithmeticException bad) {
+      plugin.getLogger().warning("calamity events: ritual.cost-coins is unreadable: " + bad.getMessage());
+      lang.send(p, "errors.input");
+      return;
+    }
+    boolean meteor = kind.equals("meteor");
+    boolean fits = megaCount() < e.i("mega.max-active", 1) && EventRules.canStart(count(kind), meteor ? e.maxMeteors : e.maxRifts);
+    int helpers = near(p.getWorld(), altar.getX(), altar.getZ(), e.d("ritual.radius", 8)).size();
+    String problem =
+        EventRules.ritualProblem(p.getWorld().equals(altar.getWorld()), now, lastRitual, e.i("ritual.cooldown-minutes", 180) * 60_000L,
+            helpers, e.i("ritual.min-players", 2), meteor, p.getWorld().getTime(), fits);
+    if (problem != null) {
+      lang.send(p, "calamity." + problem);
+      return;
+    }
+    var items = new LinkedHashMap<Material, Integer>();
+    for (var raw : e.maps("ritual.cost-items")) {
+      var material = Material.matchMaterial(String.valueOf(raw.get("material")));
+      int amount = raw.get("amount") instanceof Number n ? n.intValue() : 1;
+      if (material != null && material.isItem() && amount > 0) items.merge(material, amount, Integer::sum);
+    }
+    var economy = love.economy().orElse(null);
+    if (coins > 0 && economy == null) {
+      lang.send(p, "calamity.ritual-no-economy");
+      return;
+    }
+    for (var need : items.entrySet())
+      if (!p.getInventory().containsAtLeast(new ItemStack(need.getKey()), need.getValue())) {
+        lang.send(p, "calamity.ritual-cost", Map.of("need", costText(items, coins)));
+        return;
+      }
+    if (coins > 0 && !economy.has(p, coins)) {
+      lang.send(p, "calamity.ritual-cost", Map.of("need", costText(items, coins)));
+      return;
+    }
+    var ev = create(kind, Flavour.LOUD, altar, active(), false, true);
+    if (ev == null) {
+      lang.send(p, "calamity.events-nosite");
+      return;
+    }
+    if (coins > 0 && !economy.charge(p, coins)) {
+      finish(ev, true);
+      lang.send(p, "calamity.ritual-cost", Map.of("need", costText(items, coins)));
+      return;
+    }
+    for (var need : items.entrySet()) p.getInventory().removeItem(new ItemStack(need.getKey(), need.getValue()));
+    seal.setAmount(seal.getAmount() - 1);
+    lastRitual = now;
+    store.profile(STATE_ID, RITUAL_KEY, Long.toString(now));
+    ev.participants.add(p.getUniqueId());
+    var at = altar.clone().add(0.5, 1.2, 0.5);
+    particles(at, Particle.SOUL_FIRE_FLAME, 80, 1.2, 0.2);
+    particles(at, Particle.REVERSE_PORTAL, 120, 1.5, 0.5);
+    sound(at, Sound.BLOCK_BEACON_ACTIVATE, 3f, 0.5f);
+    sound(at, Sound.ENTITY_WITHER_SPAWN, 2f, 0.6f);
+    r(ev);
+    for (Player each : near(p.getWorld(), altar.getX(), altar.getZ(), e.d("announce-radius", 150)))
+      lang.send(each, "calamity.ritual-done", Map.of("name", p.getName()));
+  }
+
+  /** Marks the event of a ritual as joined by everyone at the altar, so they share the reward. */
+  private void r(Ev ev) {
+    for (Player near : near(altar.getWorld(), altar.getX(), altar.getZ(), cfg().d("ritual.radius", 8))) ev.participants.add(near.getUniqueId());
+  }
+
+  private String costText(Map<Material, Integer> items, long coins) {
+    var parts = new ArrayList<String>();
+    for (var need : items.entrySet()) parts.add(need.getValue() + "x " + need.getKey().name().toLowerCase(Locale.ROOT).replace('_', ' '));
+    if (coins > 0) parts.add(cfg().s("ritual.cost-coins", "20g"));
+    return String.join(", ", parts);
+  }
+
+  private void altarCommand(CommandSender sender, String[] args) {
+    String op = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "show";
+    switch (op) {
+      case "bind" -> {
+        if (!(sender instanceof Player p)) throw new IllegalArgumentException("calamity.players-only");
+        var target = p.getTargetBlockExact(6);
+        if (target == null) throw new IllegalArgumentException("calamity.altar-look");
+        altar = target.getLocation();
+        saveAltar();
+        lang.send(sender, "calamity.altar-bound", Map.of("x", Integer.toString(target.getX()), "y", Integer.toString(target.getY()), "z", Integer.toString(target.getZ())));
+      }
+      case "unbind" -> {
+        altar = null;
+        saveAltar();
+        lang.send(sender, "calamity.altar-unbound");
+      }
+      case "show" -> lang.send(sender, altar == null ? "calamity.altar-none" : "calamity.altar-bound",
+          altar == null ? Map.of() : Map.of("x", Integer.toString(altar.getBlockX()), "y", Integer.toString(altar.getBlockY()), "z", Integer.toString(altar.getBlockZ())));
+      default -> throw new IllegalArgumentException("calamity.usage-events");
+    }
+  }
+
+  /** {@code ritual give <player> meteor|rift}: the seal of the meteorologist; LoveContracts runs it once per player. */
+  private void ritualCommand(CommandSender sender, String[] args) {
+    if (args.length < 4 || !args[1].equalsIgnoreCase("give")) throw new IllegalArgumentException("calamity.usage-events");
+    var target = Bukkit.getPlayerExact(args[2]);
+    String kind = args[3].toLowerCase(Locale.ROOT);
+    if (target == null) throw new IllegalArgumentException("calamity.player-offline");
+    if (!kind.equals("meteor") && !kind.equals("rift")) throw new IllegalArgumentException("calamity.usage-events");
+    target.getInventory().addItem(seal(kind)).values().forEach(left -> target.getWorld().dropItemNaturally(target.getLocation(), left));
+    lang.send(target, "calamity.seal-given");
+    lang.send(sender, "calamity.seal-sent", Map.of("player", target.getName(), "kind", kind));
+  }
+
   // ---------------------------------------------------------------- commands
 
   private void admin(CommandSender sender) {
@@ -2187,6 +2700,14 @@ public final class WorldEvents implements Listener, AutoCloseable {
       case "list" -> {
         admin(sender);
         list(sender);
+      }
+      case "altar" -> {
+        admin(sender);
+        altarCommand(sender, args);
+      }
+      case "ritual" -> {
+        admin(sender);
+        ritualCommand(sender, args);
       }
       case "astrologer" -> astrologerCommand(sender, args);
       default -> {
@@ -2216,10 +2737,18 @@ public final class WorldEvents implements Listener, AutoCloseable {
   }
 
   private void start(CommandSender sender, String kind, String[] args) {
-    Flavour flavour = flavourOf(args.length > 2 ? args[2] : null);
-    boolean now = args.length > 3 && args[3].equalsIgnoreCase("now");
+    Flavour flavour = Flavour.LOUD;
+    boolean now = false, mega = false;
+    for (int i = 2; i < args.length; i++) {
+      switch (args[i].toLowerCase(Locale.ROOT)) {
+        case "now" -> now = true;
+        case "mega" -> mega = true;
+        default -> flavour = flavourOf(args[i]);
+      }
+    }
     var e = cfg();
-    if (!EventRules.canStart(count(kind), kind.equals("meteor") ? e.maxMeteors : e.maxRifts)) {
+    if (mega) flavour = Flavour.LOUD; // a mega event is never a secret
+    if (mega && megaCount() >= e.i("mega.max-active", 1) || !EventRules.canStart(count(kind), kind.equals("meteor") ? e.maxMeteors : e.maxRifts)) {
       lang.send(sender, "calamity.events-limit");
       return;
     }
@@ -2229,7 +2758,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       return;
     }
     Location anchor = sender instanceof Player p ? p.getLocation() : players.get(random.nextInt(players.size())).getLocation();
-    var ev = create(kind, flavour, anchor, players, now);
+    var ev = create(kind, flavour, anchor, players, now, mega);
     if (ev == null) {
       lang.send(sender, "calamity.events-nosite");
       return;
