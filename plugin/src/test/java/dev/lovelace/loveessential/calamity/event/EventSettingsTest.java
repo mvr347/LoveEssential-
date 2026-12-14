@@ -51,4 +51,37 @@ class EventSettingsTest {
     assertEquals(20, s.checkTicks);
     assertEquals(2, s.maxMeteors);
   }
+
+  @Test
+  void oldAstrologerBlockOfALiveFileStillCountsAndTheNewBlockWins() {
+    var old = new YamlConfiguration();
+    old.set("astrologer.valid-hours", 3);
+    old.set("astrologer.zone-grid", 90);
+    // Bundled defaults supply the new block, but must not hide what the owner wrote under the old name.
+    var bundled = new YamlConfiguration();
+    bundled.set("meteorologist.valid-hours", 6);
+    bundled.set("meteorologist.games-hours", 24);
+    old.setDefaults(bundled);
+    var s = new EventSettings(old);
+    assertEquals(3.0, s.dm("valid-hours", 6), "the owner's old value is read");
+    assertEquals(90, s.im("zone-grid", 150));
+    assertEquals(1.0, s.dm("games-hours", 1), "a key absent from the file falls back to the code value (the same as the shipped one)");
+    assertEquals(7.0, s.dm("never-written", 7));
+
+    var fresh = new YamlConfiguration();
+    fresh.set("meteorologist.valid-hours", 8);
+    fresh.set("astrologer.valid-hours", 3);
+    assertEquals(8.0, new EventSettings(fresh).dm("valid-hours", 6), "when both are written the new block wins");
+  }
+
+  @Test
+  void meteorologistGameSettingsAreRangeChecked() {
+    for (var bad : java.util.Map.of(
+            "meteorologist.games-hours", 0,
+            "meteorologist.telescope.friction", 0.99,
+            "meteorologist.stars.count", 20,
+            "meteorologist.points.limit-ticks", 5)
+        .entrySet())
+      assertThrows(IllegalArgumentException.class, () -> EventSettings.validate(with(bad.getKey(), bad.getValue())), bad.getKey());
+  }
 }

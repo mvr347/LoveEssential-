@@ -1015,7 +1015,7 @@ public final class CalamityService implements Listener, AutoCloseable {
     String sub = args.length == 0 ? "info" : args[0].toLowerCase(Locale.ROOT);
     switch (sub) {
       case "info" -> info(p);
-      case "meteor", "rift", "clear", "list", "astrologer", "altar", "ritual" -> events.command(p, sub, args);
+      case "meteor", "rift", "clear", "list", "meteorologist", "astrologer", "altar", "ritual" -> events.command(p, sub, args);
       case "start" -> {
         requireAdmin(p);
         startCommand(p, args);
@@ -1177,18 +1177,18 @@ public final class CalamityService implements Listener, AutoCloseable {
   public List<String> suggestions(Player p, String[] args) {
     if (!admin(p))
       return args.length <= 1
-          ? List.of("info", "astrologer")
-          : args.length == 2 && args[0].equalsIgnoreCase("astrologer") ? List.of("observe") : List.of();
+          ? List.of("info", "meteorologist")
+          : args.length == 2 && (args[0].equalsIgnoreCase("meteorologist") || args[0].equalsIgnoreCase("astrologer")) ? List.of("observe", "game") : List.of();
     var types = Arrays.stream(Type.values()).map(t -> t.key).toList();
     if (args.length <= 1)
-      return List.of("info", "start", "stop", "threat", "disease", "simulate", "log", "meteor", "rift", "clear", "list", "astrologer", "altar", "ritual");
+      return List.of("info", "start", "stop", "threat", "disease", "simulate", "log", "meteor", "rift", "clear", "list", "meteorologist", "altar", "ritual");
     String sub = args[0].toLowerCase(Locale.ROOT);
     if (args.length == 2) {
       return switch (sub) {
         case "start", "threat", "simulate" -> types;
         case "disease" -> Arrays.stream(Disease.values()).map(d -> d.key).toList();
         case "meteor", "rift" -> List.of("start", "clear", "list");
-        case "astrologer" -> List.of("observe", "create", "bind", "unbind");
+        case "meteorologist", "astrologer" -> List.of("observe", "game", "paid", "telescope", "create", "bind", "unbind");
         case "altar" -> List.of("bind", "unbind", "show");
         case "ritual" -> List.of("give");
         default -> List.of();
@@ -1197,6 +1197,8 @@ public final class CalamityService implements Listener, AutoCloseable {
     if (args.length == 3) {
       return switch (sub) {
         case "meteor", "rift" -> args[1].equalsIgnoreCase("start") ? List.of("quiet", "loud", "mega") : List.of();
+        case "meteorologist", "astrologer" -> args[1].equalsIgnoreCase("telescope") ? List.of("bind", "unbind", "show")
+            : args[1].equalsIgnoreCase("paid") || args[1].equalsIgnoreCase("game") ? Bukkit.getOnlinePlayers().stream().map(Player::getName).toList() : List.of();
         case "ritual" -> args[1].equalsIgnoreCase("give") ? Bukkit.getOnlinePlayers().stream().map(Player::getName).toList() : List.of();
         case "start", "simulate" -> List.of("mild", "normal", "heavy");
         case "disease" -> {

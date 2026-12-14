@@ -38,6 +38,18 @@ public final class EventSettings {
     return c.getInt(path, fallback);
   }
 
+  /**
+   * Meteorologist setting: reads {@code meteorologist.<key>}, and when the live file only has the old
+   * {@code astrologer.<key>} (Bukkit fills only absent keys, so defaults must not hide it) reads that.
+   */
+  public double dm(String key, double fallback) {
+    return c.isSet("meteorologist." + key) ? c.getDouble("meteorologist." + key, fallback) : c.getDouble("astrologer." + key, c.getDouble("meteorologist." + key, fallback));
+  }
+
+  public int im(String key, int fallback) {
+    return c.isSet("meteorologist." + key) ? c.getInt("meteorologist." + key, fallback) : c.getInt("astrologer." + key, c.getInt("meteorologist." + key, fallback));
+  }
+
   public boolean b(String path, boolean fallback) {
     return c.getBoolean(path, fallback);
   }
@@ -120,6 +132,24 @@ public final class EventSettings {
     range(c, "rift.wave-size-min", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.wave-size-max", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.scorch-radius", 0, EventRules.SCORCH_MAX);
+    // Meteorologist games (2026-12-14): limits keep a typo from making a game unwinnable or endless.
+    range(c, "meteorologist.games-hours", 1, 168);
+    range(c, "meteorologist.game-cooldown-minutes", 0, 1440);
+    range(c, "meteorologist.telescope.half-width", 0.03, 0.4);
+    range(c, "meteorologist.telescope.min-half-width", 0.03, 0.4);
+    range(c, "meteorologist.telescope.friction", 0.5, 0.97);
+    range(c, "meteorologist.telescope.impulse", 0.002, 0.05);
+    range(c, "meteorologist.telescope.limit-ticks", 100, 2400);
+    range(c, "meteorologist.telescope.rounds-per-stage", 1, 5);
+    range(c, "meteorologist.stars.count", 1, 7);
+    range(c, "meteorologist.stars.window-ticks", 6, 200);
+    range(c, "meteorologist.stars.min-window", 4, 200);
+    range(c, "meteorologist.device.rounds", 1, 12);
+    range(c, "meteorologist.device.misses", 1, 6);
+    range(c, "meteorologist.points.count", 1, 6);
+    range(c, "meteorologist.points.limit-ticks", 600, 24000);
+    range(c, "meteorologist.points.min-distance", 10, 200);
+    range(c, "meteorologist.points.max-distance", 11, 400);
     range(c, "mega.max-active", 0, 2);
     range(c, "mega.warn-seconds", 5, 300);
     range(c, "mega.meteor.body-radius", EventRules.MEGA_BODY_MIN, EventRules.MEGA_BODY_MAX);
