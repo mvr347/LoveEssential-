@@ -2441,6 +2441,14 @@ public final class WorldEvents implements Listener, AutoCloseable {
                   "z", Integer.toString(EventRules.approximate(nearest.z, grid, nearest.offZ)),
                   "world", nearest.world.getName())));
     games.open(p);
+    ack(p);
+  }
+
+  /** Metadata a calling plugin (LoveContracts) reads right after a console dispatch: "the command really did its job". */
+  static final String ACK_KEY = "calamity_cmd_ok";
+
+  private void ack(Player p) {
+    p.setMetadata(ACK_KEY, new org.bukkit.metadata.FixedMetadataValue(plugin, true));
   }
 
   /** Saves the new role tag on NPCs that still carry the old one; the old tag stays readable meanwhile. */
@@ -2820,6 +2828,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (!kind.equals("meteor") && !kind.equals("rift")) throw new IllegalArgumentException("calamity.usage-events");
     target.getInventory().addItem(seal(kind)).values().forEach(left -> target.getWorld().dropItemNaturally(target.getLocation(), left));
     lang.send(target, "calamity.seal-given");
+    ack(target);
     lang.send(sender, "calamity.seal-sent", Map.of("player", target.getName(), "kind", kind));
   }
 

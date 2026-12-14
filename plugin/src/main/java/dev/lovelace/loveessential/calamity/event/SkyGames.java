@@ -74,7 +74,8 @@ final class SkyGames implements Listener {
     dev.lovelace.loveessential.api.LoveEssentialService service();
   }
 
-  private enum Result { CONTINUE, WON, LOST, ABORT }
+  /** CANCEL ends a game without blame (dawn or dusk came); ABORT is the player walking away or closing the window. */
+  private enum Result { CONTINUE, WON, LOST, ABORT, CANCEL }
 
   private abstract class Session {
     final UUID id;
@@ -88,6 +89,9 @@ final class SkyGames implements Listener {
     }
 
     abstract Result tick(Player p);
+
+    /** Whether the play has really begun: leaving after that counts as a loss, so a prize cannot be retried at once. */
+    abstract boolean committed();
 
     /** Called once when the session ends in any way. */
     void end(Player p) {}
@@ -217,6 +221,8 @@ final class SkyGames implements Listener {
   }
 
   private void pause(Player p) {
+    // Pauses of players who left survive their quit, so the map is swept here instead (it only holds players who played).
+    pauseUntil.values().removeIf(until -> until <= clock.getAsLong());
     pauseUntil.put(p.getUniqueId(), clock.getAsLong() + (long) (host.settings().dm("game-cooldown-minutes", 20) * 60_000L));
   }
 
@@ -269,8 +275,10 @@ final class SkyGames implements Listener {
 
   private void finish(Session s, Player p, Result r) {
     s.end(p);
+    // Walking away or closing the window after the play began is a loss with the usual pause; only a quit-free, blameless end is free.
+    if (r == Result.ABORT && s.committed()) r = Result.LOST;
     if (p == null) return;
-    if (p.getOpenInventory().getTopInventory().getHolder() instanceof StarsHolder) p.closeInventory();
+    closeWindow(p);
     switch (r) {
       case WON -> {
         pause(p);
@@ -285,6 +293,14 @@ final class SkyGames implements Listener {
       }
       default -> msg(p, "calamity.meteo-g-abort");
     }
+  }
+
+  /** Closes the star window on the next tick: closing an inventory inside its own click or close event is unsafe. */
+  private void closeWindow(Player p) {
+    if (!(p.getOpenInventory().getTopInventory().getHolder() instanceof StarsHolder)) return;
+    Bukkit.getScheduler().runTask(plugin, () -> {
+      if (p.isOnline() && p.getOpenInventory().getTopInventory().getHolder() instanceof StarsHolder) p.closeInventory();
+    });
   }
 
   /**
@@ -336,6 +352,13 @@ final class SkyGames implements Listener {
     final TelescopeCourse course;
     final double range;
 
+    boolean pushed;
+
+    @Override
+    boolean committed() {
+      return pushed;
+    }
+
     TelescopeSession(Player p) {
       super(p, true);
       var e = host.settings();
@@ -348,8 +371,8 @@ final class SkyGames implements Listener {
 
     @Override
     Result tick(Player p) {
-      if (telescope == null || !host.isNight(p.getWorld()) || !p.getWorld().equals(telescope.getWorld())
-          || p.getLocation().distanceSquared(telescope) > range * range) return Result.ABORT;
+      if (!host.isNight(p.getWorld())) return Result.CANCEL;
+      if (telescope == null || !p.getWorld().equals(telescope.getWorld()) || p.getLocation().distanceSquared(telescope) > range * range) return Result.ABORT;
       var outcome = course.tick();
       if (outcome == TelescopeCourse.Outcome.ROUND_WON) {
         p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 1.0f + course.round() * 0.08f);
@@ -384,6 +407,7 @@ final class SkyGames implements Listener {
     Player p = event.getPlayer();
     if (sessions.get(p.getUniqueId()) instanceof TelescopeSession s) {
       s.course.push(right ? 1 : -1);
+      s.pushed = true;
       p.playSound(p.getLocation(), Sound.BLOCK_COPPER_BULB_TURN_ON, 0.4f, right ? 1.3f : 0.8f);
       return;
     }
@@ -413,6 +437,11 @@ final class SkyGames implements Listener {
     final Inventory inventory;
     StarCourse course;
     boolean playing;
+
+    @Override
+    boolean committed() {
+      return playing;
+    }
 
     StarsSession(Player p) {
       super(p, true);
@@ -483,7 +512,7 @@ final class SkyGames implements Listener {
     if (!(sessions.get(p.getUniqueId()) instanceof StarsSession s) || s.holder != holder) return;
     int slot = event.getRawSlot();
     if (slot == CLOSE) {
-      p.closeInventory();
+      closeWindow(p);
       return;
     }
     var result = s.click(p, slot);
@@ -505,7 +534,7 @@ final class SkyGames implements Listener {
     var s = sessions.get(event.getPlayer().getUniqueId());
     if (s instanceof StarsSession stars && stars.holder == holder) {
       sessions.remove(event.getPlayer().getUniqueId());
-      if (event.getPlayer() instanceof Player p) msg(p, "calamity.meteo-g-abort");
+      if (event.getPlayer() instanceof Player p) finish(stars, p, Result.ABORT);
     }
   }
 
@@ -513,6 +542,11 @@ final class SkyGames implements Listener {
 
   private final class DeviceSession extends Session {
     final DeviceCourse course;
+
+    @Override
+    boolean committed() {
+      return true;
+    }
 
     DeviceSession(Player p) {
       super(p, false);
@@ -524,7 +558,7 @@ final class SkyGames implements Listener {
 
     @Override
     Result tick(Player p) {
-      if (host.isNight(p.getWorld())) return Result.ABORT;
+      if (host.isNight(p.getWorld())) return Result.CANCEL;
       double dx = p.getLocation().getX() - origin.getX(), dz = p.getLocation().getZ() - origin.getZ();
       if (dx * dx + dz * dz > 100) return Result.ABORT;
       course.tick();
@@ -581,6 +615,11 @@ final class SkyGames implements Listener {
     long age;
     final double range;
 
+    @Override
+    boolean committed() {
+      return true;
+    }
+
     PointsSession(Player p, List<Location> points) {
       super(p, false);
       var e = host.settings();
@@ -592,7 +631,8 @@ final class SkyGames implements Listener {
 
     @Override
     Result tick(Player p) {
-      if (host.isNight(p.getWorld()) || ++age > limit) return age > limit ? Result.LOST : Result.ABORT;
+      if (host.isNight(p.getWorld())) return Result.CANCEL;
+      if (++age > limit) return Result.LOST;
       Location target = points.get(hunt.reached());
       double dx = p.getLocation().getX() - target.getX(), dz = p.getLocation().getZ() - target.getZ();
       int signal = SignalMeter.strength(Math.sqrt(dx * dx + dz * dz), range, 3);
@@ -647,8 +687,10 @@ final class SkyGames implements Listener {
   @EventHandler
   public void quit(PlayerQuitEvent event) {
     UUID id = event.getPlayer().getUniqueId();
-    sessions.remove(id);
+    var left = sessions.remove(id);
+    // Leaving in the middle of a game is a loss too; an unexpired pause survives a relog (it only forgets what has run out).
+    if (left != null && left.committed()) pause(event.getPlayer());
     gamesUntil.remove(id);
-    pauseUntil.remove(id);
+    if (pauseUntil.getOrDefault(id, 0L) <= clock.getAsLong()) pauseUntil.remove(id);
   }
 }
