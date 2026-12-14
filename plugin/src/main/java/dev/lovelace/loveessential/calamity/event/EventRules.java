@@ -48,6 +48,9 @@ public final class EventRules {
   public static final int GUARDS_MIN = 1, GUARDS_MAX = 4;
   public static final int CORE_HITS_MIN = 3, CORE_HITS_MAX = 16;
   public static final int SCORCH_MAX = 14;
+  public static final int MEGA_LENGTH_MAX = 64, MEGA_DEPTH_MAX = 16;
+  public static final int MEGA_BODY_MIN = 6, MEGA_BODY_MAX = 12;
+  public static final int WARDENS_MIN = 1, WARDENS_MAX = 3;
   public static final int ANNOUNCE_DELAY_MIN = 60, ANNOUNCE_DELAY_MAX = 120;
 
   public static int checkTicks(int value) {
@@ -199,6 +202,14 @@ public final class EventRules {
     return Math.clamp(value, CORE_HITS_MIN, CORE_HITS_MAX);
   }
 
+  public static int wardens(int value) {
+    return Math.clamp(value, WARDENS_MIN, WARDENS_MAX);
+  }
+
+  public static int megaBody(int value) {
+    return Math.clamp(value, MEGA_BODY_MIN, MEGA_BODY_MAX);
+  }
+
   public static int scorchRadius(int value) {
     return Math.clamp(value, 0, SCORCH_MAX);
   }
@@ -302,6 +313,43 @@ public final class EventRules {
           "SNOW_BLOCK", "MUD", "CLAY", "TUFF", "SANDSTONE", "RED_SANDSTONE", "TERRACOTTA" -> true;
       default -> false;
     };
+  }
+
+  // ---------------------------------------------------------------- mega events and the ritual
+
+  /** Night of the Minecraft day (the meteorite ritual wants it); the rift ritual wants the day. */
+  public static boolean isNight(long worldTime) {
+    long t = Math.floorMod(worldTime, 24_000L);
+    return t >= 13_000 && t < 23_000;
+  }
+
+  /**
+   * Why a summoning cannot start now, as the last part of a lang key, or null when it can. Everything is checked before anything is
+   * taken from the player, so a refused ritual costs nothing.
+   */
+  public static String ritualProblem(
+      boolean atAltar,
+      long now,
+      long lastRitual,
+      long cooldownMillis,
+      int helpers,
+      int helpersNeeded,
+      boolean wantsNight,
+      long worldTime,
+      boolean fitsLimit) {
+    if (!atAltar) return "ritual-no-altar";
+    if (lastRitual > 0 && now - lastRitual < cooldownMillis) return "ritual-cooldown";
+    if (!fitsLimit) return "ritual-limit";
+    if (helpers < helpersNeeded) return "ritual-helpers";
+    if (wantsNight != isNight(worldTime)) return wantsNight ? "ritual-night" : "ritual-day";
+    return null;
+  }
+
+  /** The next wedge of a breaking mega meteorite: how many body blocks go this phase (more on the last, which splits it). */
+  public static int phaseBlocks(int bodyBlocks, int phase, int phases) {
+    if (bodyBlocks <= 0 || phases <= 0) return 0;
+    if (phase >= phases) return Math.max(1, bodyBlocks * 6 / 10);
+    return Math.max(1, bodyBlocks / (phases + 2));
   }
 
   // ---------------------------------------------------------------- raiders

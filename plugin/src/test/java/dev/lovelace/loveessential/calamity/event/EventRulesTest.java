@@ -242,4 +242,47 @@ class EventRulesTest {
       assertTrue(d >= 20_000 && d <= 30_000);
     }
   }
+
+  @Test
+  void ritualRefusalsComeInOrderAndCostNothing() {
+    long cd = 180 * 60_000L;
+    long noon = 6000, night = 18000;
+    assertEquals("ritual-no-altar", EventRules.ritualProblem(false, 1_000_000, 0, cd, 5, 2, true, night, true));
+    assertEquals("ritual-cooldown", EventRules.ritualProblem(true, 1_000_000, 900_000, cd, 5, 2, true, night, true));
+    assertEquals("ritual-limit", EventRules.ritualProblem(true, 1_000_000, 0, cd, 5, 2, true, night, false));
+    assertEquals("ritual-helpers", EventRules.ritualProblem(true, 1_000_000, 0, cd, 1, 2, true, night, true));
+    assertEquals("ritual-night", EventRules.ritualProblem(true, 1_000_000, 0, cd, 5, 2, true, noon, true));
+    assertEquals("ritual-day", EventRules.ritualProblem(true, 1_000_000, 0, cd, 5, 2, false, night, true));
+    assertNull(EventRules.ritualProblem(true, 1_000_000, 0, cd, 2, 2, true, night, true));
+    assertNull(EventRules.ritualProblem(true, 1_000_000_000L, 1, cd, 2, 2, false, noon, true));
+  }
+
+  @Test
+  void nightWindow() {
+    assertFalse(EventRules.isNight(0));
+    assertFalse(EventRules.isNight(12_999));
+    assertTrue(EventRules.isNight(13_000));
+    assertTrue(EventRules.isNight(22_999));
+    assertFalse(EventRules.isNight(23_000));
+    assertTrue(EventRules.isNight(24_000L * 5 + 15_000)); // later days, too
+  }
+
+  @Test
+  void megaMeteorBreaksInGrowingWedges() {
+    // The caller passes the CURRENT body size every phase, so the body shrinks and never empties.
+    int body = 2000, phases = 5;
+    for (int phase = 1; phase <= phases; phase++) body -= EventRules.phaseBlocks(body, phase, phases);
+    assertTrue(body > 0, "something of the meteorite always remains: the core stays");
+    assertTrue(EventRules.phaseBlocks(2000, phases, phases) > EventRules.phaseBlocks(2000, 1, phases), "the last phase splits it");
+    assertEquals(0, EventRules.phaseBlocks(0, 1, phases));
+    assertEquals(1, EventRules.phaseBlocks(3, 1, 5));
+  }
+
+  @Test
+  void megaLimitsAreClamped() {
+    assertEquals(EventRules.WARDENS_MIN, EventRules.wardens(-3));
+    assertEquals(EventRules.WARDENS_MAX, EventRules.wardens(99));
+    assertEquals(EventRules.MEGA_BODY_MIN, EventRules.megaBody(1));
+    assertEquals(EventRules.MEGA_BODY_MAX, EventRules.megaBody(99));
+  }
 }

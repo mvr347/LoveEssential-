@@ -221,6 +221,74 @@ events:
       - {kind: item, id: NETHERITE_CHESTPLATE, chance: 0.03, per-participant: 0.01, enchants: {protection: 4, unbreaking: 3, mending: 1}}
       - {kind: item, id: NETHERITE_BOOTS, chance: 0.03, per-participant: 0.01, enchants: {protection: 4, feather_falling: 4, unbreaking: 3}}
       - {kind: item, id: ENCHANTED_GOLDEN_APPLE, chance: 0.05}
+    # 2026-12-14 (владелец): награды mega-событий «жирнее, но сложнее». Платятся за убитого Иссушителя (метеорит) и запечатанную мега-трещину
+    # (кроме обычных таблиц выше). Состав и шансы - мои предположения, правятся здесь без перезапуска кода; гемы только базовые (domain/demos/ceres/vita).
+    mega-meteor-extra:
+      - {kind: gem, id: domain, min: 1, max: 2, chance: 0.35, per-participant: 0.05}
+      - {kind: gem, id: demos, min: 1, max: 2, chance: 0.35, per-participant: 0.05}
+      - {kind: gem, id: ceres, min: 1, max: 2, chance: 0.35, per-participant: 0.05}
+      - {kind: gem, id: vita, min: 1, max: 2, chance: 0.35, per-participant: 0.05}
+      - {kind: item, id: NETHERITE_INGOT, min: 1, max: 2, chance: 0.5}
+      - {kind: item, id: NETHERITE_SWORD, chance: 0.15, per-participant: 0.03, enchants: {sharpness: 5, looting: 3, unbreaking: 3, mending: 1}}
+      - {kind: item, id: NETHERITE_HELMET, chance: 0.12, per-participant: 0.03, enchants: {protection: 4, respiration: 3, unbreaking: 3, mending: 1}}
+      - {kind: item, id: ENCHANTED_GOLDEN_APPLE, min: 1, max: 2, chance: 0.6}
+    mega-rift-extra:
+      - {kind: gem, id: domain, min: 1, max: 2, chance: 0.3, per-participant: 0.05}
+      - {kind: gem, id: demos, min: 1, max: 2, chance: 0.3, per-participant: 0.05}
+      - {kind: gem, id: ceres, min: 1, max: 2, chance: 0.3, per-participant: 0.05}
+      - {kind: gem, id: vita, min: 1, max: 2, chance: 0.3, per-participant: 0.05}
+      - {kind: item, id: NETHERITE_INGOT, min: 1, max: 2, chance: 0.45}
+      - {kind: item, id: NETHERITE_CHESTPLATE, chance: 0.15, per-participant: 0.03, enchants: {protection: 4, unbreaking: 3, mending: 1}}
+      - {kind: item, id: NETHERITE_LEGGINGS, chance: 0.15, per-participant: 0.03, enchants: {protection: 4, unbreaking: 3, mending: 1}}
+      - {kind: item, id: ENCHANTED_GOLDEN_APPLE, min: 1, max: 2, chance: 0.6}
+  # 2026-12-14 (владелец): mega-метеорит и mega-трещина. Появляются ТОЛЬКО по ритуалу у метеоролога (или командой «meteor|rift start mega»),
+  # сами по случайному таймеру не возникают: поэтому их нет в rates, а число одновременных - mega.max-active (на сервер, а не на вид).
+  mega:
+    max-active: 1
+    # Предупреждение дольше обычного: событие тяжёлое, игрокам нужно время дойти и подготовиться.
+    warn-seconds: 30
+    # Награда за убитого Иссушителя: обломки незерита и опыт каждому участнику поблизости (кроме таблицы loot.mega-meteor-extra).
+    loot-scrap: 3
+    loot-xp: 200
+    meteor:
+      # Тело 6-12 (обычное 5): при 10 это шар около 20 блоков, который успевает «разломиться» по фазам.
+      body-radius: 10
+      crater-radius: 10
+      # Число фаз распада и пауза между ними: на каждой - взрыв, толчок, кусок тела исчезает, налёт; на последней выходит Иссушитель.
+      phases: 5
+      phase-seconds: 40
+      phase-raiders: 5
+      shock-damage: 4
+      # Бонус к здоровью/урону Иссушителя (доля от ванильного; у него и так 300 здоровья): 0.5 = +50%.
+      wither-health-bonus: 0.5
+      wither-damage-bonus: 0.3
+      lifetime-minutes: 30
+    rift:
+      length-min: 40
+      length-max: 56
+      scorch-radius: 14
+      core-hits: 14
+      guards: 4
+      # Сколько Варденов выходит, когда трещина выросла до предела (1-3); они тоже стражи: ядро закрыто, пока живы.
+      wardens: 2
+      # Сколько раз извержение может расширить трещину (вдоль или вбок) и с каким шансом оно это делает.
+      growths: 8
+      grow-chance: 0.7
+      eruption-seconds-min: 14
+      eruption-seconds-max: 26
+      eruption-damage: 6
+      lifetime-minutes: 30
+  # 2026-12-14 (владелец): ритуал призыва - дорогой. Печать выдаёт метеоролог один раз и только при хороших отношениях; на алтаре у него
+  # (/calamity altar bind) нужно ПКМ печатью, рядом должно стоять не меньше min-players игроков, метеорит зовут ночью, трещину - днём.
+  # Цена - мои предположения: монеты и предметы проверяются ДО призыва и списываются только после того, как событие создано.
+  ritual:
+    cooldown-minutes: 180
+    radius: 8
+    min-players: 2
+    cost-coins: 20g
+    cost-items:
+      - {material: NETHERITE_SCRAP, amount: 8}
+      - {material: DIAMOND, amount: 16}
   meteor:
     max-active: 2
     # 2026-12-10: радиус кратера 3-5. Кратер делается один раз простым setBlock, без FAWE; больше пяти - слишком большая правка мира.
