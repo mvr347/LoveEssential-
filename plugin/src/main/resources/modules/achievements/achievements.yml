@@ -432,6 +432,45 @@ catalog:
     description: 'Поднимите 50 упавших игроков.'
     reward-text: 'Оформление входа и выхода «Ангел»'
     trigger: {type: counter, key: revive.saved, at-least: 50}
+  # 2026-12-14: ачивки по последним изменениям (стихийные события и возничий). Метрики публикует сам LoveEssential через StatBus:
+  # meteor.cooled - участнику, когда метеорит остыл; rift.sealed - участникам запечатанной трещины; carriage.rides - за каждую
+  # состоявшуюся поездку возничего (отменённая и возвращённая поездка не считается).
+  meteor_1:
+    category: play
+    rarity: COMMON
+    name: 'Остудить небесный камень'
+    description: 'Помогите остудить упавший метеорит водой.'
+    trigger: {type: counter, key: meteor.cooled, at-least: 1}
+  meteor_10:
+    category: play
+    rarity: EPIC
+    name: 'Хранитель небес'
+    description: 'Остудите 10 упавших метеоритов.'
+    trigger: {type: counter, key: meteor.cooled, at-least: 10}
+  rift_1:
+    category: play
+    rarity: RARE
+    name: 'Запечатать бездну'
+    description: 'Помогите запечатать трещину в земле.'
+    trigger: {type: counter, key: rift.sealed, at-least: 1}
+  rift_10:
+    category: play
+    rarity: EPIC
+    name: 'Страж разлома'
+    description: 'Запечатайте 10 трещин.'
+    trigger: {type: counter, key: rift.sealed, at-least: 10}
+  carriage_1:
+    category: play
+    rarity: COMMON
+    name: 'Пассажир'
+    description: 'Совершите поездку с возничим.'
+    trigger: {type: counter, key: carriage.rides, at-least: 1}
+  carriage_25:
+    category: play
+    rarity: RARE
+    name: 'Завсегдатай дорог'
+    description: 'Совершите 25 поездок с возничим.'
+    trigger: {type: counter, key: carriage.rides, at-least: 25}
   collector_10:
     category: play
     rarity: RARE
@@ -546,4 +585,45 @@ catalog:
     name: 'Как в вестерне'
     hint: 'В хорошей дуэли иногда падают оба.'
     description: 'Вы и соперник упали в дуэли одновременно.'
+    trigger: {type: manual}
+  # 2026-12-14: пять новых тайн. Открывает их код соседних плагинов (SecretBook), не счётчик: условия про порядок событий, а не про сумму.
+  secret_carriage_dither:
+    category: secret
+    rarity: COMMON
+    hidden: true
+    name: 'Кучер, поворачивай!'
+    hint: 'Передумать никогда не поздно.'
+    description: 'Вы отменили поездку возничего, пока шёл отсчёт, три раза подряд.'
+    trigger: {type: manual}
+  secret_carriage_all_routes:
+    category: secret
+    rarity: EPIC
+    hidden: true
+    name: 'Кругосветка'
+    hint: 'Дорог много, ты на всех не был.'
+    description: 'Вы прокатились по всем маршрутам возничего.'
+    trigger: {type: manual}
+  secret_chatterbox:
+    category: secret
+    rarity: RARE
+    hidden: true
+    name: 'Болтун'
+    hint: 'Новости собирают по крупицам.'
+    description: 'Вы поговорили с каждым NPC, у которого есть диалог, в течение одного дня.'
+    trigger: {type: manual}
+  secret_old_friend:
+    category: secret
+    rarity: RARE
+    hidden: true
+    name: 'Старый знакомый'
+    hint: 'Помнит ли он тебя?'
+    description: 'Вы вернулись к NPC через месяц и больше и снова с ним заговорили.'
+    trigger: {type: manual}
+  secret_midnight_hunt:
+    category: secret
+    rarity: EPIC
+    hidden: true
+    name: 'Ровно в полночь'
+    hint: 'Охота любит ночь.'
+    description: 'Вы сдали поручение охотника в самую игровую полночь.'
     trigger: {type: manual}

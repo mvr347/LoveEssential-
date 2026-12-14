@@ -543,8 +543,9 @@ messages:
     - <gray>/npc here [номер] — привести NPC к себе (или /npc move); если открыт черновик этого NPC, меняется его точка появления
     - <gray>/npc edit|skin|schedule|enable|disable|debug|export [номер] — по номеру или выбранный NPC
     - <gray>/npc delete [номер] — запрос удаления; подтвердите или отмените кнопкой в чате
-    - <gray>/npc set <параметр> <значение>; /npc page <шаг> — только в открытом черновике (/npc wizard)
-    - <gray>/npc path add|mode|point|remove|move|record|tool|show|undo|redo
+    - <gray>/npc set <параметр> <значение>; /npc page <шаг> — в открытом черновике (/npc wizard); у существующего NPC правка публикуется сама
+    - <gray>/npc path add|list|mode|remove|keep|clear|undo|test [номер] — маршрут выбранного NPC (/npc sel): правится сразу, черновик не нужен
+    - <gray>/npc path point|move|redo|record|tool|show — то же, но открывает черновик NPC; правки существующего NPC публикуются сами
     - <gray>/npc dialog node|answer|start|answer-condition|answer-actions
     - <gray>/npc save; /npc publish; /npc preview
     - <gray>/npc import citizens [номер|all] — перенести NPC из plugins/Citizens/saves.yml
@@ -631,6 +632,7 @@ messages:
     route-list: '<gold>Маршрут: <white><count></white> точек, режим <white><mode></white>'
     route-point: '<gray><index>. <white><x> <y> <z>'
     route-saved: '<green>Маршрут сохранён.'
+    path-draft-opened: '<yellow>Для «<op>» открыт черновик этого NPC. Повторите команду, когда он загрузится (правки существующего NPC публикуются сами).'
     hours-set: '<green>NPC работает только в указанные часы, в остальное время он не отвечает.'
     hours-off: '<green>Ограничение по часам снято.'
     # 2026-11-30: несколько мест NPC по времени суток (/npc place). Часы игровые: 6 — рассвет, 12 — полдень, 18 — закат, 0 — полночь.

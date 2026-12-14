@@ -443,6 +443,8 @@ public final class Commands implements CommandExecutor, TabCompleter {
           return;
         }
         wizard.set(p, args[1], String.join(" ", slice(args, 2)));
+        // A draft of an existing NPC is published at once; only a brand-new NPC waits for /npc publish.
+        wizard.autoPublish(p);
       }
       case "here", "сюда" -> {
         permission(p, "edit");
@@ -457,7 +459,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
         }
         if (target == null || target.id().equals(active)) {
           wizard.spawnHere(p);
-          lang.send(p, "wizard.spawn-draft", Map.of());
+          if (!wizard.autoPublish(p)) lang.send(p, "wizard.spawn-draft", Map.of());
         } else {
           npcMoveHere(p, target);
         }
@@ -478,19 +480,21 @@ public final class Commands implements CommandExecutor, TabCompleter {
           if (args.length > 2) wizard.edit(p, npcSelection.target(p, args[2]).id(), 4);
           else if (wizard.editing(p)) wizard.page(p, 4);
           else wizard.edit(p, npcSelection.target(p, null).id(), 4);
-        } else wizard.path(p, args[1], slice(args, 2));
+        } else npcPath(p, args);
       }
       case "dialog", "диалог" -> {
         if (args.length == 1 || args[1].equals("wizard") || args[1].equals("мастер")) {
           if (args.length > 2) wizard.edit(p, npcSelection.target(p, args[2]).id(), 5);
           else if (wizard.editing(p)) wizard.page(p, 5);
           else wizard.edit(p, npcSelection.target(p, null).id(), 5);
-        } else
+        } else {
           wizard.dialog(
               p,
               args[1],
               joinTail(
                   args, 2, args[1].equals("answer") ? 3 : args[1].startsWith("answer-") ? 2 : 1));
+          wizard.autoPublish(p);
+        }
       }
       case "clone", "копия", "копировать" -> {
         permission(p, "create");
@@ -659,6 +663,52 @@ public final class Commands implements CommandExecutor, TabCompleter {
       case "hours", "часы" -> npcHours(p, args);
       default -> lang.send(p, "help.npc-commands");
     }
+  }
+
+  /** Route operations that change the points: after them a draft of a published NPC is published at once. */
+  private static final Set<String> PATH_CHANGES = Set.of("add", "mode", "remove", "clear", "keep", "move", "point", "undo", "redo");
+  /** Operations {@code /npc path} can do straight on a published NPC without opening a draft ({@link #npcRoute}). */
+  private static final Set<String> PATH_DIRECT = Set.of("add", "mode", "remove", "clear", "keep", "undo", "list", "test");
+
+  /**
+   * {@code /npc path <операция> ...}: with an open draft of this NPC it edits the draft (and publishes it at once when the NPC
+   * already exists); without one it edits the selected NPC directly, like {@code /npc route}, so "/npc sel" then "/npc path clear"
+   * just works. Operations that need the editor session (record, tool, point, move, redo...) open a draft of the selected NPC and ask to repeat the command.
+   */
+  private void npcPath(Player p, String[] args) {
+    String sub = args[1].toLowerCase(Locale.ROOT);
+    String active = wizard.editingId(p);
+    boolean draftOpen = active != null;
+    if (draftOpen) {
+      // The draft belongs to another NPC than the selected one: do not edit it by accident, work on the selected NPC.
+      try {
+        var target = npcSelection.target(p, null);
+        if (!target.id().equals(active) && PATH_DIRECT.contains(sub)) draftOpen = false;
+      } catch (IllegalArgumentException noSelection) {
+        // nothing selected: the open draft is the only NPC this can mean
+      }
+    }
+    if (!draftOpen && PATH_DIRECT.contains(sub) && !sub.equals("list")) {
+      String[] routeArgs = new String[args.length];
+      routeArgs[0] = "route";
+      System.arraycopy(args, 1, routeArgs, 1, args.length - 1);
+      npcRoute(p, routeArgs);
+      return;
+    }
+    if (!draftOpen && sub.equals("list")) {
+      npcRoute(p, new String[] {"route", "list"});
+      return;
+    }
+    if (!draftOpen) {
+      // Needs the editor session: open it for the selected (or looked-at) NPC and keep going.
+      // The draft loads asynchronously, so the command cannot run in the same tick: the player repeats it.
+      permission(p, "path");
+      wizard.edit(p, npcSelection.target(p, null).id());
+      lang.send(p, "npc.path-draft-opened", Map.of("op", sub));
+      return;
+    }
+    wizard.path(p, args[1], slice(args, 2));
+    if (PATH_CHANGES.contains(sub)) wizard.autoPublish(p);
   }
 
   /**

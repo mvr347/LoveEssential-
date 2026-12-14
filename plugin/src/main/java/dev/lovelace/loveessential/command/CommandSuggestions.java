@@ -287,8 +287,9 @@ public final class CommandSuggestions {
       if (op.equals("path")) {
         if (args.length == 2)
           return List.of(
-              "wizard", "add", "point", "mode", "remove", "clear", "keep", "move", "undo", "redo", "record", "tool",
+              "wizard", "add", "list", "point", "mode", "remove", "clear", "keep", "move", "undo", "redo", "record", "tool",
               "show", "test", "pause", "resume", "step");
+        if (args.length == 3 && args[1].equals("remove")) return List.of("all", "1", "1-5", "5-");
         if (args.length == 3 && args[1].equals("wizard")) return ids();
         if (args.length == 3 && args[1].equals("mode"))
           return List.of("ONCE", "LOOP", "PING_PONG", "RANDOM");

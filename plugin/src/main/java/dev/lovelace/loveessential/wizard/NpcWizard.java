@@ -541,6 +541,19 @@ public final class NpcWizard implements Listener, AutoCloseable {
   }
 
   /** Id of the NPC whose draft is open for this player, or null when no draft is open. */
+  /**
+   * Publishes the open draft at once when it belongs to an already published NPC (owner, 2026-12-14: "a command edit still asked
+   * for /npc publish, an extra chore"). A draft of a NEW NPC is never published by itself: that would create the NPC from the
+   * first half-filled command. Returns true when a publication was started (its result message comes from {@link #publish}).
+   */
+  public boolean autoPublish(Player p) {
+    var w = sessions.get(p.getUniqueId());
+    if (w == null || w.busy || w.draft.npc().revision() <= 0) return false;
+    if (!plugin.getConfig().getBoolean("npc.auto-publish-commands", true)) return false;
+    publish(p);
+    return true;
+  }
+
   public String editingId(Player p) {
     var w = sessions.get(p.getUniqueId());
     return w == null ? null : w.draft.npc().id();
