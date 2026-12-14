@@ -99,8 +99,16 @@ public final class AchievementService implements Achievements, Listener, AutoClo
 
   @Override
   public void close() {
-    closed = true;
     if (playTimeTask != null) playTimeTask.cancel();
+    // Players still online at shutdown keep their counters and sets too (same reason as in quit).
+    if (!closed) states.forEach((id, state) -> {
+      try {
+        persist(id, state);
+      } catch (RuntimeException e) {
+        plugin.getLogger().warning("Не удалось сохранить прогресс ачивок " + id + ": " + e.getMessage());
+      }
+    });
+    closed = true;
     states.clear();
     loading.clear();
     queued.clear();
@@ -491,7 +499,9 @@ public final class AchievementService implements Achievements, Listener, AutoClo
   @EventHandler
   public void quit(PlayerQuitEvent event) {
     var id = event.getPlayer().getUniqueId();
-    states.remove(id);
+    // Counters and sets change without an unlock and were written only on one, so progress such as 9 of 10 died with the session.
+    var state = states.remove(id);
+    if (state != null && !closed) persist(id, state);
     loading.remove(id);
     queued.remove(id);
     sessions.remove(id);

@@ -115,6 +115,8 @@ public final class Carriage implements Listener, AutoCloseable {
 
   private final Map<UUID, Long> lastClick = new ConcurrentHashMap<>();
   private final Set<UUID> saving = new HashSet<>();
+  /** Rides abandoned during the warm-up in a row, per player (main thread only); an arrival or leaving the server resets it. */
+  private final Map<UUID, Integer> abandoned = new HashMap<>();
   private TeleportPlatform platform = TeleportPlatform.PAPER;
   private LoveEssentialService.Registration hook;
   private BukkitTask task;
@@ -236,6 +238,8 @@ public final class Carriage implements Listener, AutoCloseable {
     saving.remove(id);
     var ride = rides.get(id);
     if (ride != null) finish(ride, false);
+    // After finish(): leaving mid-warm-up is not a change of mind and must not feed the secret below.
+    abandoned.remove(id);
   }
 
   // ------------------------------------------------------------------------------------------------------------------ npc
@@ -599,9 +603,34 @@ public final class Carriage implements Listener, AutoCloseable {
       if (r.player.isOnline()) {
         lang.send(r.player, "carriage.arrived", Map.of("name", r.route.name()));
         love.stat(r.player, "carriage.rides", 1);
+        abandoned.remove(r.player.getUniqueId());
+        visited(r);
         r.player.playSound(r.player.getLocation(), Sound.ENTITY_HORSE_GALLOP, .6f, 1f);
       }
-    } else if (r.player.isOnline()) lang.send(r.player, "carriage.cancelled");
+    } else if (r.player.isOnline()) {
+      lang.send(r.player, "carriage.cancelled");
+      // Only a ride dropped while the countdown was still running counts as a change of mind (not a failed move).
+      if (!r.loading && !r.moving && r.due > ticks) changedMind(r.player);
+    }
+  }
+
+  /** Secrets: three rides abandoned in the countdown in a row. */
+  private void changedMind(Player p) {
+    int streak = abandoned.merge(p.getUniqueId(), 1, Integer::sum);
+    var secrets = plugin.secrets();
+    if (streak >= 3 && secrets != null) secrets.discover(p.getUniqueId(), "carriage_dither");
+  }
+
+  /** Remembers the route in the player's set and opens the secret once every route has been ridden (at least three exist). */
+  private void visited(Ride r) {
+    var achievements = plugin.achievements();
+    var secrets = plugin.secrets();
+    if (achievements == null || secrets == null) return;
+    var id = r.player.getUniqueId();
+    achievements.collect(id, "carriage.routes", r.route.id());
+    // The set lives in the player's progress, so the routes added later still count and nothing is kept here.
+    if (routes.size() >= 3 && achievements.collected(id, "carriage.routes").containsAll(routes.keySet()))
+      secrets.discover(id, "carriage_all_routes");
   }
 
   private void owe(UUID player, long amount) {

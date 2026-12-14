@@ -586,3 +586,44 @@ catalog:
     hint: 'В хорошей дуэли иногда падают оба.'
     description: 'Вы и соперник упали в дуэли одновременно.'
     trigger: {type: manual}
+  # 2026-12-14: пять новых тайн. Открывает их код соседних плагинов (SecretBook), не счётчик: условия про порядок событий, а не про сумму.
+  secret_carriage_dither:
+    category: secret
+    rarity: COMMON
+    hidden: true
+    name: 'Кучер, поворачивай!'
+    hint: 'Передумать никогда не поздно.'
+    description: 'Вы отменили поездку возничего, пока шёл отсчёт, три раза подряд.'
+    trigger: {type: manual}
+  secret_carriage_all_routes:
+    category: secret
+    rarity: EPIC
+    hidden: true
+    name: 'Кругосветка'
+    hint: 'Дорог много, ты на всех не был.'
+    description: 'Вы прокатились по всем маршрутам возничего.'
+    trigger: {type: manual}
+  secret_chatterbox:
+    category: secret
+    rarity: RARE
+    hidden: true
+    name: 'Болтун'
+    hint: 'Новости собирают по крупицам.'
+    description: 'Вы поговорили с каждым NPC, у которого есть диалог, в течение одного дня.'
+    trigger: {type: manual}
+  secret_old_friend:
+    category: secret
+    rarity: RARE
+    hidden: true
+    name: 'Старый знакомый'
+    hint: 'Помнит ли он тебя?'
+    description: 'Вы вернулись к NPC через месяц и больше и снова с ним заговорили.'
+    trigger: {type: manual}
+  secret_midnight_hunt:
+    category: secret
+    rarity: EPIC
+    hidden: true
+    name: 'Ровно в полночь'
+    hint: 'Охота любит ночь.'
+    description: 'Вы сдали поручение охотника в самую игровую полночь.'
+    trigger: {type: manual}
