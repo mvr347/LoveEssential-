@@ -100,6 +100,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     MeteorStage stage = MeteorStage.INCOMING;
     long warnMs, fallMs, lifetimeMs;
     long cooledAge = -1, endAge = -1;
+    long wetCheckAge, nextFxAge;
     int coreX, coreY, coreZ;
     /** The visible body of the meteorite (a ball of hot blocks); the core is its highest block. */
     final List<int[]> body = new ArrayList<>();
@@ -132,7 +133,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
     boolean axisX;
     final List<int[]> cells = new ArrayList<>();
     EventRules.SealMeter seal;
-    long nextWaveAge, nextDegradeAge, nextGroanAge;
+    long nextWaveAge, nextDegradeAge, nextGroanAge, nextShakeAge;
+    /** Floor blocks nobody can break while the rift is open: {x, y, z}. */
+    final List<int[]> hearts = new ArrayList<>();
     boolean finalWave;
     int degraded;
     CompletableFuture<?> holo = CompletableFuture.completedFuture(null);
@@ -630,6 +633,17 @@ public final class WorldEvents implements Listener, AutoCloseable {
       }
     }
     if (r.cells.size() < Math.max(10, wanted * 0.6)) return null;
+    // 2026-12-13: a few "heart" blocks on the floor, evenly along the gash, glow and cannot be broken while the rift is open
+    // (the rest of the rift is ordinary ground that can be dug). Sealing turns them to obsidian with the rest of the floor.
+    int hearts = Math.clamp(e.i("rift.heart-blocks", 4), 0, 8);
+    var heartMaterial = Material.matchMaterial(e.s("rift.heart-material", "MAGMA_BLOCK"));
+    var heartData = (heartMaterial != null && heartMaterial.isBlock() ? heartMaterial : Material.MAGMA_BLOCK).createBlockData();
+    for (int h = 0; h < hearts && !r.cells.isEmpty(); h++) {
+      var c = r.cells.get(Math.min(r.cells.size() - 1, (int) ((h + 0.5) * r.cells.size() / hearts)));
+      var heartBlock = w.getBlockAt(c[0], c[1] - 1, c[2]);
+      r.ledger.plan(heartBlock, heartData);
+      r.hearts.add(new int[] {c[0], c[1] - 1, c[2]});
+    }
     // The hologram, the groans and waves use the middle of the cells, not the first column tried.
     var mid = r.cells.get(r.cells.size() / 2);
     r.x = mid[0];
@@ -677,6 +691,50 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   private void sound(Location at, Sound sound, float volume, float pitch) {
     for (Player p : near(at.getWorld(), at.getX(), at.getZ(), cfg().fxRadius)) p.playSound(at, sound, volume, pitch);
+  }
+
+  /** 2026-12-13: screen shake for everyone within {@code radius}: a few alternating hurt tilts, a tremor of the camera. */
+  private void shake(Location at, double radius, int pulses) {
+    for (Player p : near(at.getWorld(), at.getX(), at.getZ(), radius))
+      for (int i = 0; i < pulses; i++) {
+        final float yaw = i % 2 == 0 ? 25f : -25f;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) p.sendHurtAnimation(yaw); }, i * 4L);
+      }
+  }
+
+  /**
+   * Like {@link #commit} but the planned blocks appear in {@code steps} batches {@code stepTicks} apart (in {@code order}), calling
+   * {@code step} after each batch with (index, steps) and {@code after} once the last one is in. An event that ends in the middle
+   * simply stops: blocks not yet placed are restored from the ledger as usual.
+   */
+  private void commitStaged(Ev ev, java.util.Comparator<int[]> order, int steps, long stepTicks,
+      java.util.function.BiConsumer<Integer, Integer> step, Runnable after) {
+    persist()
+        .whenComplete(
+            (v, error) ->
+                main.execute(
+                    () -> {
+                      if (closed || !all().contains(ev)) {
+                        ev.ledger.discardPlanned();
+                        return;
+                      }
+                      if (error != null) {
+                        plugin.getLogger().warning("calamity events: plan not saved, event dropped: " + error);
+                        ev.ledger.discardPlanned();
+                        finish(ev, true);
+                        return;
+                      }
+                      var batches = ev.ledger.stagedApply(order, steps);
+                      for (int i = 0; i < batches.size(); i++) {
+                        final int index = i;
+                        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                          if (closed || !all().contains(ev)) return;
+                          batches.get(index).run();
+                          step.accept(index, batches.size());
+                          if (index == batches.size() - 1) after.run();
+                        }, i * stepTicks);
+                      }
+                    }));
   }
 
   private Map<String, String> where(Ev ev) {
@@ -760,8 +818,12 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (!m.impacted || !siteLoaded(m)) return; // An unloaded site is not polled: that would load it.
     if (m.stage == MeteorStage.HOT) {
       heat(m);
-      Block core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
-      if (m.cooledAge < 0 && wet(core)) extinguish(m);
+      ambient(m);
+      // 2026-12-13: water on ANY block of the body cools it (before, only the top block counted), checked once a second.
+      if (m.cooledAge < 0 && m.age - m.wetCheckAge >= 1000) {
+        m.wetCheckAge = m.age;
+        if (wetBody(m)) extinguish(m);
+      }
     } else if (m.stage == MeteorStage.COOLED && !m.lootGiven) {
       Block core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
       if (core.getType().isAir()) lootMeteor(m, null, core.getLocation()); // broken without a break event (custom block)
@@ -810,7 +872,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
             particles(at, Particle.FLAME, 14, 0.5, 0.02);
             particles(at, Particle.LARGE_SMOKE, 8, 0.6, 0.01);
             particles(at, Particle.LAVA, 2, 0.4, 0);
+            particles(at, Particle.EXPLOSION, 1, 0.8, 0);
             if (i == 1 && m.flavour == Flavour.LOUD) sound(target, Sound.ENTITY_BLAZE_SHOOT, 3f, 0.5f);
+            if (m.flavour == Flavour.LOUD && i % 6 == 0) sound(at, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 3f, 0.5f);
+            if (m.flavour == Flavour.LOUD && t > 0.6 && i % 5 == 0) shake(target, 40, 1);
           }
         }.runTaskTimer(plugin, 0, 2);
   }
@@ -835,11 +900,37 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (loud) announceLoud(m, "calamity.meteor-impact");
   }
 
-  private static boolean wet(Block core) {
-    for (var face : List.of(org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.DOWN, org.bukkit.block.BlockFace.NORTH,
-        org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST))
-      if (core.getRelative(face).getType() == Material.WATER) return true;
+  private static final List<org.bukkit.block.BlockFace> SIDES = List.of(org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.DOWN,
+      org.bukkit.block.BlockFace.NORTH, org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST);
+
+  private static boolean wet(Block block) {
+    for (var face : SIDES) if (block.getRelative(face).getType() == Material.WATER) return true;
     return false;
+  }
+
+  /** Water touching the core or any block of the meteorite body. */
+  private boolean wetBody(Meteor m) {
+    if (wet(m.world.getBlockAt(m.coreX, m.coreY, m.coreZ))) return true;
+    for (int[] b : m.body) if (wet(m.world.getBlockAt(b[0], b[1], b[2]))) return true;
+    return false;
+  }
+
+  /** The hot body smokes, spits lava and now and then shakes the ground, so the meteorite looks alive from afar. */
+  private void ambient(Meteor m) {
+    if (m.cooledAge >= 0 || m.body.isEmpty()) return;
+    var b = m.body.get(random.nextInt(m.body.size()));
+    var at = new Location(m.world, b[0] + 0.5, b[1] + 1, b[2] + 0.5);
+    particles(at, Particle.LAVA, 2, 0.4, 0);
+    particles(at, Particle.FALLING_LAVA, 3, 0.4, 0);
+    particles(at, Particle.CAMPFIRE_COSY_SMOKE, 2, 0.3, 0.04);
+    if (random.nextInt(3) == 0) particles(at, Particle.FLAME, 8, 0.3, 0.1);
+    if (m.age >= m.nextFxAge) {
+      m.nextFxAge = m.age + 5000 + random.nextInt(6000);
+      sound(m.center(), Sound.BLOCK_LAVA_POP, 2f, 0.6f);
+      sound(m.center(), random.nextBoolean() ? Sound.ENTITY_GENERIC_EXPLODE : Sound.BLOCK_LAVA_AMBIENT, 1.2f, 0.5f);
+      particles(m.center().add(0, m.rim * 0.4, 0), Particle.EXPLOSION, 3, 2.5, 0);
+      shake(m.center(), 24, 2);
+    }
   }
 
   /** The hot core burns people close to it and now and then sets fire to something flammable on the crater rim. */
@@ -897,13 +988,28 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (block.getType() == Material.MAGMA_BLOCK) m.ledger.plan(block, Material.CRYING_OBSIDIAN.createBlockData());
       else if (block.getType() == Material.BLACKSTONE) m.ledger.plan(block, Material.OBSIDIAN.createBlockData());
     }
-    commit(
+    // 2026-12-13: the cooling runs down the body from the top in six batches, with steam, a hiss and splashes at every step.
+    commitStaged(
         m,
+        (a, c) -> Integer.compare(c[1], a[1]),
+        6,
+        6,
+        (i, n) -> {
+          var at = m.center().add(0, m.rim * 0.5 - i * (m.rim * 0.5 / n), 0);
+          particles(at, Particle.CLOUD, 40, 2.2, 0.06);
+          particles(at, Particle.SPLASH, 60, 2.4, 0.2);
+          particles(at, Particle.FALLING_WATER, 40, 2.2, 0);
+          sound(at, Sound.BLOCK_FIRE_EXTINGUISH, 2.5f, 0.6f + i * 0.08f);
+          if (i % 2 == 0) sound(at, Sound.ENTITY_GENERIC_SPLASH, 2f, 0.7f);
+          shake(m.center(), 16, 1);
+        },
         () -> {
           if (!custom.isBlank() && CustomBlocks.place(custom, core.getLocation())) m.ledger.markCustom(core);
           var at = core.getLocation().add(0.5, 1, 0.5);
-          particles(at, Particle.CLOUD, 25, 0.8, 0.05);
-          sound(at, Sound.BLOCK_FIRE_EXTINGUISH, 2f, 0.8f);
+          particles(at, Particle.CLOUD, 60, 1.5, 0.08);
+          particles(at, Particle.EXPLOSION, 6, 2.5, 0);
+          sound(at, Sound.BLOCK_FIRE_EXTINGUISH, 3f, 0.5f);
+          sound(at, Sound.BLOCK_BEACON_DEACTIVATE, 2f, 1.2f);
         });
   }
 
@@ -984,6 +1090,23 @@ public final class WorldEvents implements Listener, AutoCloseable {
     }
     sound(at, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 4f, 0.5f);
     sound(at, Sound.BLOCK_ANVIL_LAND, 3f, 0.4f);
+    // 2026-12-13: a chain of secondary blasts over the crater, lava geysers and a long shake of the ground.
+    shake(at, r * 6.0, 12);
+    for (int i = 0; i < 8; i++) {
+      final int index = i;
+      Bukkit.getScheduler().runTaskLater(plugin, () -> {
+        if (closed || !meteors.contains(m)) return;
+        double a = random.nextDouble() * Math.PI * 2, d = random.nextDouble() * r;
+        var blast = at.clone().add(Math.cos(a) * d, 1 + random.nextInt(3), Math.sin(a) * d);
+        particles(blast, Particle.EXPLOSION_EMITTER, 1, 0, 0);
+        particles(blast, Particle.FLAME, 40, 0.5, 0.35);
+        particles(blast, Particle.LAVA, 16, 1.2, 0);
+        particles(blast, Particle.FALLING_LAVA, 20, 1.5, 0);
+        particles(blast, Particle.SPLASH, 30, 1.5, 0.3);
+        sound(blast, Sound.ENTITY_GENERIC_EXPLODE, 3f, 0.5f + random.nextFloat() * 0.4f);
+        if (index % 2 == 0) sound(blast, Sound.ENTITY_GENERIC_SPLASH, 2f, 0.6f);
+      }, 8L + i * 5L);
+    }
     Material[] pieces = {Material.DIRT, Material.COBBLESTONE, Material.BLACKSTONE, Material.MAGMA_BLOCK, Material.COBBLED_DEEPSLATE, Material.NETHERRACK};
     int debris = 16 + r * 2;
     for (int i = 0; i < debris; i++) {
@@ -1005,7 +1128,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       p.setVelocity(away.normalize().multiply(0.9).setY(0.45));
     }
     if (m.flavour == Flavour.LOUD && playerNear(m, 80)) {
-      int burst = Math.min(3 + r / 3, globalRoom());
+      int burst = Math.min(6 + r / 2, globalRoom());
       for (int i = 0; i < burst; i++) {
         var spot = spawnSpot(m.world, m.x, m.z, r + 2, r + 8);
         if (spot != null) spawnRaider(m, spot);
@@ -1041,23 +1164,25 @@ public final class WorldEvents implements Listener, AutoCloseable {
   }
 
   private boolean spawnRaider(Meteor m, Location at) {
-    var entity = m.world.spawnEntity(at, EntityType.PILLAGER, CreatureSpawnEvent.SpawnReason.CUSTOM);
-    if (!(entity instanceof Pillager pillager)) {
+    // 2026-12-13: stronger and mixed: a third of the raiders are axe-wielding vindicators, all with far more health and damage.
+    var type = random.nextInt(3) == 0 ? EntityType.VINDICATOR : EntityType.PILLAGER;
+    var entity = m.world.spawnEntity(at, type, CreatureSpawnEvent.SpawnReason.CUSTOM);
+    if (!(entity instanceof org.bukkit.entity.Raider pillager)) {
       entity.remove();
       return false;
     }
     tag(m, pillager);
-    buff(pillager, 0.75, 0.3);
+    buff(pillager, 1.4, 0.6);
     pillager.setPatrolLeader(false);
     pillager.setCanJoinRaid(false);
     var gear = pillager.getEquipment();
-    gear.setHelmet(new ItemStack(random.nextBoolean() ? Material.IRON_HELMET : Material.CHAINMAIL_HELMET));
-    if (random.nextInt(3) == 0) gear.setChestplate(new ItemStack(Material.CHAINMAIL_CHESTPLATE));
+    gear.setHelmet(new ItemStack(random.nextBoolean() ? Material.IRON_HELMET : Material.DIAMOND_HELMET));
+    gear.setChestplate(new ItemStack(random.nextInt(3) == 0 ? Material.IRON_CHESTPLATE : Material.CHAINMAIL_CHESTPLATE));
     noDrops(pillager);
-    if (random.nextInt(4) == 0)
-      pillager.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, PotionEffect.INFINITE_DURATION, 0, false, false));
-    if (random.nextInt(4) == 0)
-      pillager.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 0, false, false));
+    particles(at, Particle.SOUL_FIRE_FLAME, 16, 0.5, 0.06);
+    if (random.nextInt(3) == 0)
+      pillager.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, 0, false, false));
+    pillager.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 0, false, false));
     var target = nearestPlayer(at, 40);
     if (target != null) pillager.setTarget(target);
     return true;
@@ -1085,6 +1210,19 @@ public final class WorldEvents implements Listener, AutoCloseable {
     particles(new Location(r.world, cell[0] + 0.5, cell[3] + 1, cell[2] + 0.5), Particle.CAMPFIRE_COSY_SMOKE, 4, 0.3, 0.03);
     particles(new Location(r.world, cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5), Particle.LAVA, 1, 0.4, 0);
     if (random.nextInt(4) == 0) particles(new Location(r.world, cell[0] + 0.5, cell[3] + 1.5, cell[2] + 0.5), Particle.FLAME, 6, 0.4, 0.04);
+    // 2026-12-13: a rift breathes: souls and portal sparks rise out of it, lava pops, and now and then the ground shakes.
+    var rise = new Location(r.world, cell[0] + 0.5, cell[3] + 0.5, cell[2] + 0.5);
+    particles(rise, Particle.SOUL_FIRE_FLAME, 4, 0.4, 0.09);
+    particles(rise, Particle.REVERSE_PORTAL, 10, 0.7, 0.3);
+    particles(rise, Particle.FALLING_LAVA, 3, 0.5, 0);
+    if (random.nextInt(8) == 0) sound(rise, Sound.BLOCK_LAVA_POP, 1.5f, 0.7f);
+    if (r.age >= r.nextShakeAge) {
+      r.nextShakeAge = r.age + 3000 + random.nextInt(4000);
+      shake(r.center(), 26, 2);
+      sound(r.center(), Sound.ENTITY_RAVAGER_ROAR, 1.2f, 0.4f);
+      particles(r.center(), Particle.EXPLOSION, 4, 3.5, 0);
+    }
+    closeHint(r);
     if (r.age >= r.nextGroanAge) {
       sound(r.center(), random.nextBoolean() ? Sound.ENTITY_WARDEN_NEARBY_CLOSE : Sound.BLOCK_DEEPSLATE_BREAK, 1.5f, 0.5f);
       r.nextGroanAge = r.age + 20_000 + random.nextInt(30_000);
@@ -1115,33 +1253,76 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   private void openRift(Rift r) {
     var e = cfg();
-    r.ledger.applyPlanned();
-    String custom = e.s("rift.floor-itemsadder-id", "");
-    if (!custom.isBlank())
-      for (int[] c : r.cells) {
-        var b = r.world.getBlockAt(c[0], c[1] - 1, c[2]);
-        if (CustomBlocks.place(custom, b.getLocation())) r.ledger.markCustom(b);
-      }
-    r.nextWaveAge = r.age + EventRules.waveDelayMillis(e.i("rift.wave-seconds-min", 20), e.i("rift.wave-seconds-max", 30), random);
+    r.nextWaveAge = r.age + 6000 + EventRules.waveDelayMillis(e.i("rift.wave-seconds-min", 20), e.i("rift.wave-seconds-max", 30), random);
     r.nextDegradeAge = r.age + e.i("rift.degrade-interval-seconds", 90) * 1000L;
     r.nextGroanAge = r.age + 10_000;
     hologram(r, "calamity.rift-holo-open");
-    particles(r.center(), Particle.LARGE_SMOKE, 30, 2, 0.05);
-    // 2026-12-13: opening show: lightning without damage along the gash, a burst of smoke and sparks in every column.
-    for (int i = 0; i < Math.min(5, r.cells.size()); i++) {
-      var c = r.cells.get(random.nextInt(r.cells.size()));
-      r.world.strikeLightningEffect(new Location(r.world, c[0] + 0.5, c[3], c[2] + 0.5));
-    }
-    for (int[] c : r.cells) {
-      particles(new Location(r.world, c[0] + 0.5, c[3] + 1, c[2] + 0.5), Particle.EXPLOSION, 1, 0.3, 0);
-      particles(new Location(r.world, c[0] + 0.5, c[3] + 0.5, c[2] + 0.5), Particle.LAVA, 4, 0.6, 0);
-    }
-    if (r.flavour == Flavour.LOUD) {
-      sound(r.center(), Sound.ENTITY_WARDEN_NEARBY_CLOSER, 3f, 0.5f);
-      announceLoud(r, "calamity.rift-open");
-    }
+    boolean loud = r.flavour == Flavour.LOUD;
+    if (loud) sound(r.center(), Sound.ENTITY_WARDEN_NEARBY_CLOSER, 3f, 0.5f);
+    // 2026-12-13: the ground tears open in stages: twelve batches from the middle outwards and top down, every one with a
+    // crack, a blast, a plume of smoke and lava and a shake; lightning strikes at three of them.
+    int steps = 12;
+    var centre = new int[] {r.x, r.z};
+    java.util.Comparator<int[]> fromMiddle = (a, c) -> {
+      int byDistance = Double.compare(Math.hypot(a[0] - centre[0], a[2] - centre[1]), Math.hypot(c[0] - centre[0], c[2] - centre[1]));
+      return byDistance != 0 ? byDistance : Integer.compare(c[1], a[1]);
+    };
+    commitStagedOpen(r, fromMiddle, steps);
+    if (loud) announceLoud(r, "calamity.rift-open");
     if (EventRules.chain(e.d("chain.meteor-near-rift", 0.2), meteors.size(), e.maxMeteors, random))
       chains.add(new Chain("meteor", r.center(), clock.getAsLong() + 60_000 + random.nextInt(80_000), Flavour.QUIET));
+  }
+
+  /** The plan is already saved (the rift was created through {@link #commit}), so the batches can go straight into the world. */
+  private void commitStagedOpen(Rift r, java.util.Comparator<int[]> order, int steps) {
+    var batches = r.ledger.stagedApply(order, steps);
+    for (int i = 0; i < batches.size(); i++) {
+      final int index = i;
+      Bukkit.getScheduler().runTaskLater(plugin, () -> {
+        if (closed || !rifts.contains(r)) return;
+        batches.get(index).run();
+        if (r.cells.isEmpty()) return;
+        var c = r.cells.get(Math.min(r.cells.size() - 1, index * r.cells.size() / batches.size()));
+        var top = new Location(r.world, c[0] + 0.5, c[3] + 1, c[2] + 0.5);
+        particles(top, Particle.EXPLOSION, 3, 0.8, 0);
+        particles(top, Particle.LARGE_SMOKE, 25, 1.2, 0.08);
+        particles(top, Particle.LAVA, 14, 0.9, 0);
+        particles(top, Particle.FLAME, 20, 0.6, 0.25);
+        particles(top, Particle.REVERSE_PORTAL, 30, 1.0, 0.4);
+        sound(top, Sound.BLOCK_DEEPSLATE_BREAK, 3f, 0.5f);
+        sound(top, Sound.ENTITY_GENERIC_EXPLODE, 1.6f, 0.6f + (index % 3) * 0.15f);
+        if (index % 4 == 1) r.world.strikeLightningEffect(top);
+        shake(top, 36, 2);
+        if (index == batches.size() - 1) {
+          String custom = cfg().s("rift.floor-itemsadder-id", "");
+          if (!custom.isBlank())
+            for (int[] cell : r.cells) {
+              var floor = r.world.getBlockAt(cell[0], cell[1] - 1, cell[2]);
+              if (!isHeart(r, floor) && CustomBlocks.place(custom, floor.getLocation())) r.ledger.markCustom(floor);
+            }
+          particles(r.center(), Particle.LARGE_SMOKE, 40, 2.5, 0.06);
+          sound(r.center(), Sound.ENTITY_ENDER_DRAGON_GROWL, 3f, 0.6f);
+        }
+      }, 4L + i * 6L);
+    }
+  }
+
+  private static boolean isHeart(Rift r, Block b) {
+    for (int[] h : r.hearts) if (h[0] == b.getX() && h[1] == b.getY() && h[2] == b.getZ()) return true;
+    return false;
+  }
+
+  private final Map<UUID, Long> hinted = new HashMap<>();
+
+  /** Tells players standing near an open rift how to close it, at most once in 45 seconds each. */
+  private void closeHint(Rift r) {
+    long now = clock.getAsLong();
+    for (Player p : near(r.world, r.x, r.z, 30)) {
+      if (now - hinted.getOrDefault(p.getUniqueId(), 0L) < 45_000) continue;
+      hinted.put(p.getUniqueId(), now);
+      lang.send(p, "calamity.rift-hint");
+    }
+    if (hinted.size() > 256) hinted.values().removeIf(t -> now - t > 60_000);
   }
 
   private int wetCells(Rift r) {
@@ -1185,10 +1366,12 @@ public final class WorldEvents implements Listener, AutoCloseable {
       particles(at, Particle.SOUL_FIRE_FLAME, 14, 0.5, 0.05);
       particles(at, Particle.LARGE_SMOKE, 8, 0.4, 0.03);
       if (i % 3 == 0) sound(at, Sound.ENTITY_WITHER_SPAWN, 0.6f, 1.6f);
+      if (i == 0) shake(at, 30, 2);
       if (entity instanceof LivingEntity living) {
         noDrops(living);
-        buff(living, last ? 1.5 : 0.75, last ? 0.6 : 0.3);
-        if (last) living.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, 0, false, false));
+        // 2026-12-13: "stronger" (owner): ordinary wave mobs get +120% health / +50% damage, the last wave +200% / +90% and Strength.
+        buff(living, last ? 3.0 : 2.2, last ? 0.9 : 0.5);
+        living.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, last ? 1 : 0, false, false));
       }
       if (entity instanceof Mob mob) {
         var target = nearestPlayer(at, 40);
@@ -1241,7 +1424,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
         });
     hologram(r, "calamity.rift-holo-sealed");
     sound(r.center(), Sound.BLOCK_BEACON_ACTIVATE, 2f, 1.2f);
+    sound(r.center(), Sound.BLOCK_END_PORTAL_SPAWN, 1.5f, 1.4f);
     particles(r.center(), Particle.CLOUD, 30, 1.5, 0.05);
+    for (int[] c : r.cells) particles(new Location(r.world, c[0] + 0.5, c[3] + 1, c[2] + 0.5), Particle.END_ROD, 4, 0.5, 0.08);
+    shake(r.center(), 30, 3);
     reward(r);
     for (Player p : near(r.world, r.x, r.z, e.d("announce-radius", 150))) lang.send(p, "calamity.rift-sealed");
   }
@@ -1507,6 +1693,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (event.isCancelled()) return;
       event.setDropItems(false);
       lootMeteor(m, p, b.getLocation());
+      return;
+    }
+    if (ev instanceof Rift r && (r.stage == RiftStage.OPEN || r.stage == RiftStage.CLOSING) && isHeart(r, b)) {
+      event.setCancelled(true);
+      sound(b.getLocation(), Sound.BLOCK_ANVIL_LAND, 1f, 0.5f);
+      particles(b.getLocation().add(0.5, 1, 0.5), Particle.FLAME, 10, 0.3, 0.05);
+      if (!quiet(p)) lang.send(p, "calamity.rift-heart");
       return;
     }
     if (event.isCancelled()) return;

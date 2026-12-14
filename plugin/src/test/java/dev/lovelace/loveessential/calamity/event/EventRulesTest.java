@@ -18,7 +18,7 @@ class EventRulesTest {
     assertEquals(10, EventRules.craterRadius(50));
     assertEquals(3, EventRules.craterRadius(0));
     assertEquals(4, EventRules.degradeRadius(9));
-    assertEquals(20, EventRules.mobCap(100));
+    assertEquals(32, EventRules.mobCap(100));
     assertEquals(6, EventRules.mobCap(1));
   }
 
@@ -79,7 +79,7 @@ class EventRulesTest {
     assertEquals(3, EventRules.waveSize(3, 6, 0, false));
     assertEquals(6, EventRules.waveSize(3, 6, 1, false));
     assertEquals(6, EventRules.waveSize(3, 6, 0, true));
-    assertEquals(12, EventRules.waveSize(1, 99, 1, false));
+    assertEquals(20, EventRules.waveSize(1, 99, 1, false));
     assertEquals(3, EventRules.waveSize(0, 99, -5, false));
   }
 
@@ -87,14 +87,14 @@ class EventRulesTest {
   void raidersAre8To12AndTopUpHonoursAtOnceCap() {
     assertEquals(8, EventRules.raiders(8, 12, 0, 8, 8));
     assertEquals(12, EventRules.raiders(8, 12, 40, 8, 8));
-    assertEquals(12, EventRules.raiders(1, 99, 40, 8, 8));
+    assertEquals(24, EventRules.raiders(1, 99, 40, 8, 8));
     assertTrue(EventRules.raiders(8, 12, 0, 1, 8) >= 4);
     assertTrue(EventRules.raiders(8, 12, 0, 1, 8) < 8);
     assertEquals(3, EventRules.topUp(5, 8, 10));
     assertEquals(0, EventRules.topUp(8, 8, 10));
     assertEquals(2, EventRules.topUp(0, 8, 2));
     assertEquals(0, EventRules.topUp(0, 8, -3));
-    assertEquals(20, EventRules.topUp(0, 100, 99));
+    assertEquals(32, EventRules.topUp(0, 100, 99));
   }
 
   @Test

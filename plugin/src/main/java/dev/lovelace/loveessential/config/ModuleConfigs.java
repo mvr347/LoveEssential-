@@ -776,25 +776,41 @@ public final class ModuleConfigs {
    * small numbers forever; a value still equal to the OLD default is replaced, anything the owner edited stays.
    */
   static void migrateCalamityScale(YamlConfiguration module) {
-    if (module.getInt("events.scale-version", 0) >= 3) return;
-    Object[][] moves = {
-      {"events.meteor.crater-radius", 4, 8},
-      {"events.meteor.raid-delay-seconds", 300, 90},
-      {"events.rift.length-min", 5, 18},
-      {"events.rift.length-min", 14, 18},
-      {"events.rift.length-max", 7, 26},
-      {"events.rift.length-max", 20, 26},
-      {"events.rift.wave-seconds-min", 20, 10},
-      {"events.rift.wave-seconds-max", 30, 16},
-      {"events.rift.wave-size-min", 3, 5},
-      {"events.rift.wave-size-max", 6, 10},
-      {"events.mob-cap", 8, 16},
-      {"events.global-mob-cap", 28, 40},
-    };
+    int version = module.getInt("events.scale-version", 0);
+    if (version >= 4) return;
+    if (version < 3) {
+      Object[][] moves = {
+        {"events.meteor.crater-radius", 4, 8},
+        {"events.meteor.raid-delay-seconds", 300, 90},
+        {"events.rift.length-min", 5, 18},
+        {"events.rift.length-min", 14, 18},
+        {"events.rift.length-max", 7, 26},
+        {"events.rift.length-max", 20, 26},
+        {"events.rift.wave-seconds-min", 20, 10},
+        {"events.rift.wave-seconds-max", 30, 16},
+        {"events.rift.wave-size-min", 3, 5},
+        {"events.rift.wave-size-max", 6, 10},
+        {"events.mob-cap", 8, 16},
+        {"events.global-mob-cap", 28, 40},
+      };
+      move(module, moves);
+    }
+    // 2026-12-13: more and stronger mobs (owner): the values of version 3 grow again.
+    move(module, new Object[][] {
+      {"events.meteor.raiders-min", 8, 14},
+      {"events.meteor.raiders-max", 12, 20},
+      {"events.rift.wave-size-min", 5, 8},
+      {"events.rift.wave-size-max", 10, 14},
+      {"events.mob-cap", 16, 24},
+      {"events.global-mob-cap", 40, 56},
+    });
+    if (module.isConfigurationSection("events")) module.set("events.scale-version", 4);
+  }
+
+  private static void move(YamlConfiguration module, Object[][] moves) {
     for (Object[] m : moves)
       if (module.contains((String) m[0]) && module.getInt((String) m[0]) == (int) m[1])
         module.set((String) m[0], m[2]);
-    if (module.isConfigurationSection("events")) module.set("events.scale-version", 3);
   }
 
   /** {@link #fill} that names the file in the error, so the admin knows which one to open. */

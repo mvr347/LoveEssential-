@@ -604,26 +604,38 @@ public final class NpcService implements Listener, AutoCloseable {
    * {@code getBlock} does not load anything.
    */
   private void place(LivingEntity e, NpcDefinition n) {
-    if (!n.option("pose", "STANDING").equals(NpcPose.AUTO)) return;
-    var at = e.getLocation();
-    var block = at.getBlock();
-    var kind = NpcPose.forBlock(block.getType().name());
-    if (kind == NpcPose.Kind.STAND) {
-      block = block.getRelative(org.bukkit.block.BlockFace.DOWN);
+    String pose = n.option("pose", "STANDING");
+    boolean sitting = pose.equals("SITTING");
+    if (!pose.equals(NpcPose.AUTO) && !sitting) return;
+    var kind = NpcPose.Kind.SIT;
+    if (!sitting) {
+      var at = e.getLocation();
+      var block = at.getBlock();
       kind = NpcPose.forBlock(block.getType().name());
+      if (kind == NpcPose.Kind.STAND) {
+        block = block.getRelative(org.bukkit.block.BlockFace.DOWN);
+        kind = NpcPose.forBlock(block.getType().name());
+      }
+      if (kind == NpcPose.Kind.STAND) return;
     }
-    if (kind == NpcPose.Kind.STAND) return;
     if (kind == NpcPose.Kind.LIE) {
       e.setGravity(false);
       e.setPose(Pose.SLEEPING, true);
       placed.put(e.getUniqueId(), new Placed(null, kind));
       return;
     }
-    // Sitting: a mannequin has no sitting pose of its own, so it rides an invisible marker that is never saved.
+    // 2026-12-13: an explicit SITTING pose sits the NPC too (before, only AUTO on a cushion did, and Pose.SITTING alone draws nothing on
+    // a mannequin), and a seat that lost its rider is rebuilt by sweepSeats instead of leaving the NPC standing for good.
+    placed.put(e.getUniqueId(), new Placed(mount(e), kind));
+  }
+
+  /** Sitting: a mannequin has no sitting pose of its own, so it rides an invisible marker that is never saved. */
+  private Entity mount(LivingEntity rider) {
     var seat =
-        e.getWorld()
+        rider
+            .getWorld()
             .spawn(
-                e.getLocation(),
+                rider.getLocation(),
                 org.bukkit.entity.ArmorStand.class,
                 stand -> {
                   stand.setVisible(false);
@@ -632,8 +644,9 @@ public final class NpcService implements Listener, AutoCloseable {
                   stand.setPersistent(false);
                   stand.setSilent(true);
                 });
-    seat.addPassenger(e);
-    placed.put(e.getUniqueId(), new Placed(seat, kind));
+    if (!seat.addPassenger(rider))
+      plugin.getLogger().warning("NPC " + rider.getUniqueId() + ": не удалось посадить на сиденье (addPassenger отказал)");
+    return seat;
   }
 
   /** Drops seats whose rider is gone (the NPC was removed from many places) and forgets their bookkeeping. */
@@ -642,7 +655,20 @@ public final class NpcService implements Listener, AutoCloseable {
     while (it.hasNext()) {
       var entry = it.next();
       var rider = Bukkit.getEntity(entry.getKey());
-      if (rider != null && rider.isValid()) continue;
+      if (rider != null && rider.isValid()) {
+        var seat = entry.getValue().seat();
+        // A rider knocked off its seat (teleport, a plugin dismount) is put back; a lost seat is rebuilt.
+        if (seat != null && rider instanceof LivingEntity living && !seat.getPassengers().contains(rider)) {
+          if (seat.isValid() && seat.getWorld().equals(rider.getWorld())) {
+            seat.teleport(rider.getLocation());
+            seat.addPassenger(rider);
+          } else {
+            seat.remove();
+            entry.setValue(new Placed(mount(living), entry.getValue().kind()));
+          }
+        }
+        continue;
+      }
       if (entry.getValue().seat() != null) entry.getValue().seat().remove();
       it.remove();
     }

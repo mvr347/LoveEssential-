@@ -28,9 +28,22 @@ class CalamityMigrationTest {
     ModuleConfigs.migrateCalamityScale(config);
     assertEquals(8, config.getInt("events.meteor.crater-radius"));
     assertEquals(6, config.getInt("events.rift.length-min"), "an owner's own value stays");
-    assertEquals(16, config.getInt("events.mob-cap"));
+    assertEquals(24, config.getInt("events.mob-cap"), "an old server walks through both scale steps");
     config.set("events.meteor.crater-radius", 4);
     ModuleConfigs.migrateCalamityScale(config);
     assertEquals(4, config.getInt("events.meteor.crater-radius"), "runs once");
+  }
+
+  @Test void scaleVersionThreeServerGetsOnlyTheMobStep() {
+    var config = new YamlConfiguration();
+    config.set("events.scale-version", 3);
+    config.set("events.mob-cap", 16);
+    config.set("events.meteor.raiders-min", 8);
+    config.set("events.meteor.raiders-max", 15);
+    ModuleConfigs.migrateCalamityScale(config);
+    assertEquals(24, config.getInt("events.mob-cap"));
+    assertEquals(14, config.getInt("events.meteor.raiders-min"));
+    assertEquals(15, config.getInt("events.meteor.raiders-max"), "an owner's own value stays");
+    assertEquals(4, config.getInt("events.scale-version"));
   }
 }
