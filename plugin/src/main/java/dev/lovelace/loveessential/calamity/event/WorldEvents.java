@@ -204,6 +204,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
   /** The ritual altar (a block at the meteorologist) and the time of the last ritual; both survive restarts. */
   private Location altar;
   private long lastRitual;
+  /** Mini-games of the meteorologist; created in start(), closed in close(). */
+  private SkyGames games;
   private static final String ALTAR_KEY = "calamity.altar";
   private static final String RITUAL_KEY = "calamity.ritual";
 
@@ -254,8 +256,43 @@ public final class WorldEvents implements Listener, AutoCloseable {
     })));
     var api = Bukkit.getServicesManager().load(LoveEssentialService.class);
     if (api != null)
-      interaction = api.registerInteraction("calamity:astrologer", 100, this::astrologerClick);
+      interaction = api.registerInteraction("calamity:astrologer", 100, this::meteorologistClick);
     Bukkit.getOnlinePlayers().forEach(this::loadObservation);
+    games =
+        new SkyGames(
+            plugin,
+            lang,
+            new SkyGames.Host() {
+              @Override
+              public EventSettings settings() {
+                return cfg();
+              }
+
+              @Override
+              public boolean isNight(World world) {
+                return EventRules.isNight(world.getTime());
+              }
+
+              @Override
+              public boolean claimed(Location at) {
+                return love.claimed(at);
+              }
+
+              @Override
+              public java.util.Optional<Location> forecast(Location from, boolean meteor) {
+                return forecastPlace(from, meteor);
+              }
+
+              @Override
+              public LoveEssentialService service() {
+                return WorldEvents.this.service();
+              }
+            },
+            store,
+            () -> clock.getAsLong());
+    games.start();
+    // NPCs bound while the role was still called "astrologer" are retagged once the NPC service has loaded.
+    Bukkit.getScheduler().runTaskLater(plugin, this::retagMeteorologists, 100L);
     task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 40, cfg().checkTicks);
   }
 
@@ -282,6 +319,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     closed = true;
     if (task != null) task.cancel();
     if (interaction != null) interaction.close();
+    if (games != null) games.close();
     for (var ev : all()) finish(ev, false);
     sweepTagged();
     org.bukkit.event.HandlerList.unregisterAll(this);
@@ -390,7 +428,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return EventRules.observationValid(
         observed.getOrDefault(p.getUniqueId(), 0L),
         clock.getAsLong(),
-        cfg().d("astrologer.valid-hours", 6));
+        cfg().dm("valid-hours", 6));
   }
 
   private boolean playerNear(Ev ev, double radius) {
@@ -841,7 +879,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
   }
 
   private Map<String, String> where(Ev ev) {
-    int grid = cfg().i("astrologer.hint-grid", 100);
+    int grid = cfg().im("hint-grid", 100);
     return Map.of(
         "x", Integer.toString(EventRules.approximate(ev.x, grid, ev.offX)),
         "z", Integer.toString(EventRules.approximate(ev.z, grid, ev.offZ)),
@@ -2347,18 +2385,88 @@ public final class WorldEvents implements Listener, AutoCloseable {
     else vanished.remove(event.getPlayer().getUniqueId());
   }
 
-  // ---------------------------------------------------------------- astrologer
+  // ---------------------------------------------------------------- meteorologist
 
   private LoveEssentialService service() {
     return Bukkit.getServicesManager().load(LoveEssentialService.class);
   }
 
-  private static boolean astrologer(NpcDefinition npc) {
-    return "astrologer".equals(npc.option(ROLE_TAG, ""));
+  /** Old NPCs keep the tag "astrologer" until the startup retag has saved them; both count. */
+  private static boolean meteorologist(NpcDefinition npc) {
+    String role = npc.option(ROLE_TAG, "");
+    return "meteorologist".equals(role) || "astrologer".equals(role);
   }
 
-  private boolean astrologerClick(Player p, NpcDefinition npc) {
-    if (closed || !astrologer(npc) || !plugin.module("calamities")) return false;
+  /**
+   * The nearest quiet event of the kind that nobody has found yet, in the world of {@code from}: the prize of a won mini-game. The
+   * event stays unfound (the prize is the winner's secret) and an event that is already ending is not offered.
+   */
+  private java.util.Optional<Location> forecastPlace(Location from, boolean meteor) {
+    var places = new ArrayList<Location>();
+    if (meteor) {
+      for (Meteor m : meteors)
+        if (m.flavour == Flavour.QUIET && !m.found && m.world.equals(from.getWorld()) && m.stage != EventRules.MeteorStage.ENDING) places.add(m.center());
+    } else {
+      for (Rift r : rifts)
+        if (r.flavour == Flavour.QUIET && !r.found && r.world.equals(from.getWorld()) && r.stage != EventRules.RiftStage.ENDING) places.add(r.center());
+    }
+    var pairs = new ArrayList<double[]>();
+    for (Location l : places) pairs.add(new double[] {l.getX(), l.getZ()});
+    int index = dev.lovelace.loveessential.calamity.sky.SignalMeter.nearest(from.getX(), from.getZ(), pairs);
+    return index < 0 ? java.util.Optional.empty() : java.util.Optional.of(places.get(index));
+  }
+
+  /** The paid talk: the meteorologist names the district of the nearest undiscovered quiet event, and the games open. */
+  private void paidTalk(Player p) {
+    var e = cfg();
+    int grid = e.im("zone-grid", 150);
+    Ev nearest = null;
+    double best = Double.MAX_VALUE;
+    for (Ev ev : all()) {
+      if (ev.flavour != Flavour.QUIET || ev.found || !ev.world.equals(p.getWorld())) continue;
+      double dx = ev.x - p.getLocation().getX(), dz = ev.z - p.getLocation().getZ(), sq = dx * dx + dz * dz;
+      if (sq < best) {
+        best = sq;
+        nearest = ev;
+      }
+    }
+    if (nearest == null) p.sendMessage(lang.render("calamity.meteo-paid-calm"));
+    else
+      p.sendMessage(
+          lang.render(
+              "calamity.meteo-paid-zone",
+              Map.of(
+                  "kind", lang.text(nearest instanceof Meteor ? "calamity.meteo-kind-meteor" : "calamity.meteo-kind-rift"),
+                  "x", Integer.toString(EventRules.approximate(nearest.x, grid, nearest.offX)),
+                  "z", Integer.toString(EventRules.approximate(nearest.z, grid, nearest.offZ)),
+                  "world", nearest.world.getName())));
+    games.open(p);
+    ack(p);
+  }
+
+  /** Metadata a calling plugin (LoveContracts) reads right after a console dispatch: "the command really did its job". */
+  static final String ACK_KEY = "calamity_cmd_ok";
+
+  private void ack(Player p) {
+    p.setMetadata(ACK_KEY, new org.bukkit.metadata.FixedMetadataValue(plugin, true));
+  }
+
+  /** Saves the new role tag on NPCs that still carry the old one; the old tag stays readable meanwhile. */
+  private void retagMeteorologists() {
+    var api = service();
+    if (closed || api == null) return;
+    for (var npc : api.npcs())
+      if ("astrologer".equals(npc.option(ROLE_TAG, "")))
+        api.save(npc.withSetting(ROLE_TAG, "meteorologist"), npc.revision())
+            .exceptionally(
+                error -> {
+                  plugin.getLogger().warning("calamity events: role tag of " + npc.id() + " not saved: " + error);
+                  return null;
+                });
+  }
+
+  private boolean meteorologistClick(Player p, NpcDefinition npc) {
+    if (closed || !meteorologist(npc) || !plugin.module("calamities")) return false;
     observe(p);
     return true;
   }
@@ -2390,9 +2498,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
     var e = cfg();
     long now = clock.getAsLong();
     long last = observed.getOrDefault(p.getUniqueId(), 0L);
-    long cooldown = (long) (e.d("astrologer.cooldown-minutes", 30) * 60_000);
+    long cooldown = (long) (e.dm("cooldown-minutes", 30) * 60_000);
     if (last > 0 && now - last < cooldown) {
-      lang.send(p, "calamity.astro-cooldown", Map.of("minutes", Long.toString(Math.max(1, (cooldown - (now - last)) / 60_000))));
+      lang.send(p, "calamity.meteo-cooldown", Map.of("minutes", Long.toString(Math.max(1, (cooldown - (now - last)) / 60_000))));
       return;
     }
     observed.put(p.getUniqueId(), now);
@@ -2404,29 +2512,29 @@ public final class WorldEvents implements Listener, AutoCloseable {
                 plugin.getLogger().warning("calamity events: observation not saved: " + error);
                 return null;
               });
-    lang.send(p, "calamity.astro-observed", Map.of("hours", String.format(Locale.ROOT, "%.0f", e.d("astrologer.valid-hours", 6))));
-    if (!CalamityRules.roll(e.d("astrologer.zone-hint-chance", 0.5), random)) return;
-    int grid = e.i("astrologer.zone-grid", 150);
+    lang.send(p, "calamity.meteo-observed", Map.of("hours", String.format(Locale.ROOT, "%.0f", e.dm("valid-hours", 6))));
+    if (!CalamityRules.roll(e.dm("zone-hint-chance", 0.5), random)) return;
+    int grid = e.im("zone-grid", 150);
     for (Rift r : rifts)
       if (r.flavour == Flavour.LOUD || r.found) {
         lang.send(
             p,
-            "calamity.astro-zone",
+            "calamity.meteo-zone",
             Map.of(
                 "x", Integer.toString(EventRules.approximate(r.x, grid, r.offX)),
                 "z", Integer.toString(EventRules.approximate(r.z, grid, r.offZ)),
                 "world", r.world.getName()));
         return;
       }
-    lang.send(p, "calamity.astro-calm");
+    lang.send(p, "calamity.meteo-calm");
   }
 
   private void observeCommand(Player p) {
     var api = service();
-    double range = cfg().d("astrologer.range", 6);
+    double range = cfg().dm("range", 6);
     if (api != null)
       for (var npc : api.npcs())
-        if (astrologer(npc)) {
+        if (meteorologist(npc)) {
           var body = api.entity(npc.id());
           if (body.isPresent()
               && body.get().getWorld().equals(p.getWorld())
@@ -2435,26 +2543,47 @@ public final class WorldEvents implements Listener, AutoCloseable {
             return;
           }
         }
-    lang.send(p, "calamity.astro-far");
+    lang.send(p, "calamity.meteo-far");
   }
 
-  private void astrologerCommand(CommandSender sender, String[] args) {
+  private void meteorologistCommand(CommandSender sender, String[] args) {
     String op = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "observe";
     if (op.equals("observe")) {
       if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.input");
       observeCommand(p);
       return;
     }
+    if (op.equals("game") && args.length < 3) {
+      // A player starts a game for themselves; the games must have been opened by a paid talk.
+      if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.input");
+      games.startByTime(p);
+      return;
+    }
     admin(sender);
+    switch (op) {
+      case "paid", "game" -> {
+        if (args.length < 3) throw new IllegalArgumentException("calamity.usage-events");
+        var target = Bukkit.getPlayerExact(args[2]);
+        if (target == null) throw new IllegalArgumentException("calamity.player-offline");
+        if (op.equals("paid")) paidTalk(target);
+        else games.startByTime(target);
+        return;
+      }
+      case "telescope" -> {
+        telescopeCommand(sender, args);
+        return;
+      }
+      default -> {}
+    }
     var api = service();
     if (api == null) throw new IllegalArgumentException("errors.module-disabled");
     switch (op) {
       case "create" -> {
         if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.input");
-        String id = "astrologer-" + Integer.toString(random.nextInt(0xFFFFFF), 16);
+        String id = "meteorologist-" + Integer.toString(random.nextInt(0xFFFFFF), 16);
         var definition =
-            NpcDefinition.create(id, p.getUniqueId(), "calamity.astro-name", "MANNEQUIN", Position.of(p.getLocation()))
-                .withSettings(Map.of(ROLE_TAG, "astrologer", "look-at", "true"));
+            NpcDefinition.create(id, p.getUniqueId(), "calamity.meteo-name", "MANNEQUIN", Position.of(p.getLocation()))
+                .withSettings(Map.of(ROLE_TAG, "meteorologist", "look-at", "true"));
         api.save(definition, 0)
             .whenComplete(
                 (saved, error) ->
@@ -2462,7 +2591,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
                         () -> {
                           if (closed) return;
                           if (error != null) lang.send(sender, "errors.input");
-                          else lang.send(sender, "calamity.astro-created", Map.of("number", Integer.toString(api.number(id))));
+                          else lang.send(sender, "calamity.meteo-created", Map.of("number", Integer.toString(api.number(id))));
                         }));
       }
       case "bind", "unbind" -> {
@@ -2476,16 +2605,16 @@ public final class WorldEvents implements Listener, AutoCloseable {
         } else if (sender instanceof Player p && p.getTargetEntity(6) != null) {
           target = api.identify(p.getTargetEntity(6)).flatMap(api::npc).orElse(null);
         }
-        if (target == null) throw new IllegalArgumentException("calamity.astro-nonpc");
+        if (target == null) throw new IllegalArgumentException("calamity.meteo-nonpc");
         boolean bind = op.equals("bind");
-        var changed = target.withSetting(ROLE_TAG, bind ? "astrologer" : null);
+        var changed = target.withSetting(ROLE_TAG, bind ? "meteorologist" : null);
         api.save(changed, target.revision())
             .whenComplete(
                 (saved, error) ->
                     main.execute(
                         () -> {
                           if (closed) return;
-                          lang.send(sender, error != null ? "errors.input" : bind ? "calamity.astro-bound" : "calamity.astro-unbound");
+                          lang.send(sender, error != null ? "errors.input" : bind ? "calamity.meteo-bound" : "calamity.meteo-unbound");
                         }));
       }
       default -> throw new IllegalArgumentException("calamity.usage-events");
@@ -2645,6 +2774,29 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return String.join(", ", parts);
   }
 
+  private void telescopeCommand(CommandSender sender, String[] args) {
+    String op = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "show";
+    switch (op) {
+      case "bind" -> {
+        if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.input");
+        var target = p.getTargetBlockExact(6);
+        if (target == null) throw new IllegalArgumentException("calamity.altar-look");
+        games.telescope(target.getLocation());
+        lang.send(sender, "calamity.telescope-bound", Map.of("x", Integer.toString(target.getX()), "y", Integer.toString(target.getY()), "z", Integer.toString(target.getZ())));
+      }
+      case "unbind" -> {
+        games.telescope(null);
+        lang.send(sender, "calamity.telescope-unbound");
+      }
+      case "show" -> {
+        var at = games.telescope();
+        lang.send(sender, at == null ? "calamity.telescope-none" : "calamity.telescope-bound",
+            at == null ? Map.of() : Map.of("x", Integer.toString(at.getBlockX()), "y", Integer.toString(at.getBlockY()), "z", Integer.toString(at.getBlockZ())));
+      }
+      default -> throw new IllegalArgumentException("calamity.usage-events");
+    }
+  }
+
   private void altarCommand(CommandSender sender, String[] args) {
     String op = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "show";
     switch (op) {
@@ -2676,6 +2828,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (!kind.equals("meteor") && !kind.equals("rift")) throw new IllegalArgumentException("calamity.usage-events");
     target.getInventory().addItem(seal(kind)).values().forEach(left -> target.getWorld().dropItemNaturally(target.getLocation(), left));
     lang.send(target, "calamity.seal-given");
+    ack(target);
     lang.send(sender, "calamity.seal-sent", Map.of("player", target.getName(), "kind", kind));
   }
 
@@ -2709,7 +2862,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         admin(sender);
         ritualCommand(sender, args);
       }
-      case "astrologer" -> astrologerCommand(sender, args);
+      case "meteorologist", "astrologer" -> meteorologistCommand(sender, args);
       default -> {
         return false;
       }

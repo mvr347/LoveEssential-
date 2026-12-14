@@ -73,4 +73,4 @@
 
 ## Метеориты и трещины
 
-Отдельные события (общие и тихие), астролог и команды `/calamity meteor|rift|clear|list|astrologer` описаны в [METEORS_RIFTS.md](METEORS_RIFTS.md).
+Отдельные события (общие и тихие), метеоролог и команды `/calamity meteor|rift|clear|list|meteorologist` описаны в [METEORS_RIFTS.md](METEORS_RIFTS.md).
