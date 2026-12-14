@@ -24,17 +24,20 @@ class EventSettingsTest {
   @Test
   void ownerLimitsAreEnforced() {
     for (var bad :
-        java.util.Map.<String, Object>of(
-            "check-interval-ticks", 5,
-            "effect-radius", 100,
-            "meteor.max-active", 3,
-            "meteor.crater-radius", 11,
-            "rift.degrade-radius", 7,
-            "rift.wave-size-max", 30,
-            "meteor.raiders-max", 40,
-            "mob-cap", 40,
-            "rift.seal-seconds", 60,
-            "quiet-announce-max-seconds", 600)
+        java.util.Map.<String, Object>ofEntries(
+            java.util.Map.entry("check-interval-ticks", 5),
+            java.util.Map.entry("effect-radius", 100),
+            java.util.Map.entry("meteor.max-active", 3),
+            java.util.Map.entry("meteor.crater-radius", 11),
+            java.util.Map.entry("rift.scorch-radius", 30),
+            java.util.Map.entry("rift.core-hits", 40),
+            java.util.Map.entry("rift.guards", 9),
+            java.util.Map.entry("meteor.cool-wet-fraction", 0.9),
+            java.util.Map.entry("rift.wave-size-max", 30),
+            java.util.Map.entry("meteor.raiders-max", 40),
+            java.util.Map.entry("mob-cap", 40),
+            java.util.Map.entry("meteor.cool-seconds", 90),
+            java.util.Map.entry("quiet-announce-max-seconds", 600))
             .entrySet())
       assertThrows(IllegalArgumentException.class, () -> EventSettings.validate(with(bad.getKey(), bad.getValue())), bad.getKey());
   }

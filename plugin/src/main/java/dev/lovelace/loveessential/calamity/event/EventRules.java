@@ -43,7 +43,11 @@ public final class EventRules {
   public static final int MOB_CAP_MIN = 6, MOB_CAP_MAX = 32;
   public static final int RAID_MIN = 8, RAID_MAX = 24;
   public static final int RIFT_LENGTH_MIN = 5, RIFT_LENGTH_MAX = 32;
-  public static final int SEAL_SECONDS_MIN = 10, SEAL_SECONDS_MAX = 15;
+  public static final int COOL_SECONDS_MIN = 8, COOL_SECONDS_MAX = 30;
+  public static final int RIFT_DEPTH_MIN = 3, RIFT_DEPTH_MAX = 12;
+  public static final int GUARDS_MIN = 1, GUARDS_MAX = 4;
+  public static final int CORE_HITS_MIN = 3, CORE_HITS_MAX = 16;
+  public static final int SCORCH_MAX = 14;
   public static final int ANNOUNCE_DELAY_MIN = 60, ANNOUNCE_DELAY_MAX = 120;
 
   public static int checkTicks(int value) {
@@ -182,9 +186,21 @@ public final class EventRules {
     return 1000L * (lo + random.nextInt(hi - lo + 1));
   }
 
-  /** Time to seal with water: 10..15 s. */
-  public static long sealMillis(int seconds) {
-    return 1000L * Math.clamp(seconds, SEAL_SECONDS_MIN, SEAL_SECONDS_MAX);
+  /** Time a meteorite must stay wet enough to cool: 8..30 s. */
+  public static long coolMillis(int seconds) {
+    return 1000L * Math.clamp(seconds, COOL_SECONDS_MIN, COOL_SECONDS_MAX);
+  }
+
+  public static int guards(int value) {
+    return Math.clamp(value, GUARDS_MIN, GUARDS_MAX);
+  }
+
+  public static int coreHits(int value) {
+    return Math.clamp(value, CORE_HITS_MIN, CORE_HITS_MAX);
+  }
+
+  public static int scorchRadius(int value) {
+    return Math.clamp(value, 0, SCORCH_MAX);
   }
 
   /** Delay between a player finding a quiet event and the server hearing of it: 1..2 minutes. */
@@ -195,20 +211,21 @@ public final class EventRules {
   }
 
   /**
-   * Progress of sealing with water: grows while enough of the rift is wet, melts at half speed when
-   * it dries, so a single splash cannot be abandoned and still count.
+   * Progress of a task that needs a condition held for a while (cooling a meteorite): grows while the
+   * condition holds, melts at half speed when it stops, so a single splash cannot be abandoned and
+   * still count.
    */
-  public static final class SealMeter {
+  public static final class ProgressMeter {
     private final long needed;
     private long progress;
 
-    public SealMeter(long neededMillis) {
+    public ProgressMeter(long neededMillis) {
       this.needed = Math.max(1, neededMillis);
     }
 
-    public void advance(long deltaMillis, boolean wet) {
+    public void advance(long deltaMillis, boolean holds) {
       long d = Math.max(0, deltaMillis);
-      progress = wet ? Math.min(needed, progress + d) : Math.max(0, progress - d / 2);
+      progress = holds ? Math.min(needed, progress + d) : Math.max(0, progress - d / 2);
     }
 
     public boolean done() {
@@ -218,6 +235,88 @@ public final class EventRules {
     public long progress() {
       return progress;
     }
+
+    /** 0..1 for a progress bar. */
+    public double fraction() {
+      return (double) progress / needed;
+    }
+  }
+
+  /**
+   * Whether enough of a meteorite is wet to count as cooling. One block of water touches only a few
+   * blocks of the body, so a fraction of the whole body has to be wet, never a single contact.
+   */
+  public static boolean wetEnough(int wetBlocks, int bodyBlocks, double fraction) {
+    if (bodyBlocks <= 0) return false;
+    return wetBlocks >= Math.max(3, Math.ceil(bodyBlocks * Math.clamp(fraction, 0.02, 0.6)));
+  }
+
+  /**
+   * Hits the core takes before it splits: only counted when {@code cooldownMillis} passed since the
+   * last counted one, so instant-break tools cannot empty it in a tick. Returns the new hit count.
+   */
+  public static int coreHit(int hits, long now, long lastHit, long cooldownMillis) {
+    return now - lastHit >= cooldownMillis ? hits + 1 : hits;
+  }
+
+  // ---------------------------------------------------------------- rift shape
+
+  /**
+   * Depth of the rift at one column. The middle is deeper than the ends, on top of that comes smooth
+   * pseudo-noise and now and then a pit, so the floor is never an even slope.
+   *
+   * @param seed per-rift seed
+   * @param along position along the rift, 0 at the ends and 1 in the middle
+   * @param i column index along the rift
+   * @param k column index across the rift
+   */
+  public static int riftDepth(int seed, double along, int i, int k) {
+    double base = 4 + 3 * Math.clamp(along, 0, 1);
+    double smooth = (noise(seed, Math.floorDiv(i, 3), Math.floorDiv(k, 2)) - 0.5) * 5;
+    double fine = (noise(seed + 17, i, k) - 0.5) * 2;
+    boolean pit = noise(seed + 91, Math.floorDiv(i, 4), Math.floorDiv(k, 3)) > 0.86;
+    double depth = base + smooth + fine + (pit ? 4 : 0);
+    return Math.clamp(Math.round(depth), RIFT_DEPTH_MIN, RIFT_DEPTH_MAX);
+  }
+
+  /** Stable value in [0, 1) for a lattice point. */
+  static double noise(int seed, int x, int z) {
+    long h = seed * 0x9E3779B97F4A7C15L + x * 0xC2B2AE3D27D4EB4FL + z * 0x165667B19E3779F9L;
+    h ^= h >>> 33;
+    h *= 0xFF51AFD7ED558CCDL;
+    h ^= h >>> 33;
+    return (h >>> 11) / (double) (1L << 53);
+  }
+
+  /** Chance that a ground column at {@code distance} from the rift edge is scorched: full at the edge, none past {@code radius}. */
+  public static double scorchChance(double distance, int radius) {
+    if (radius <= 0 || distance > radius) return 0;
+    return Math.clamp(1 - Math.max(0, distance - 1) / (radius + 1.0), 0.05, 1);
+  }
+
+  /** Natural ground that scorching may turn black; anything else (ores, buildings, wood, water) is left alone. */
+  public static boolean scorchable(String material) {
+    return switch (material) {
+      case "GRASS_BLOCK", "DIRT", "COARSE_DIRT", "ROOTED_DIRT", "PODZOL", "MYCELIUM", "DIRT_PATH",
+          "SAND", "RED_SAND", "GRAVEL", "STONE", "ANDESITE", "DIORITE", "GRANITE", "DEEPSLATE",
+          "SNOW_BLOCK", "MUD", "CLAY", "TUFF", "SANDSTONE", "RED_SANDSTONE", "TERRACOTTA" -> true;
+      default -> false;
+    };
+  }
+
+  // ---------------------------------------------------------------- raiders
+
+  /** A weighted pick of a raider type from {@code weights}; unknown or non-positive weights never win. */
+  public static String pickWeighted(java.util.Map<String, Integer> weights, RandomGenerator random) {
+    int total = 0;
+    for (int w : weights.values()) total += Math.max(0, w);
+    if (total <= 0) return null;
+    int roll = random.nextInt(total);
+    for (var entry : weights.entrySet()) {
+      roll -= Math.max(0, entry.getValue());
+      if (roll < 0) return entry.getKey();
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------- players and places
@@ -235,14 +334,5 @@ public final class EventRules {
     int cell = Math.max(10, grid);
     double shift = Math.clamp(offset, -cell / 2.0, cell / 2.0);
     return (int) (Math.round((coordinate + shift) / cell) * (long) cell);
-  }
-
-  /** What a block turns into when a rift slowly eats the land around it; null when it stays. */
-  public static String degrade(String material) {
-    return switch (material) {
-      case "GRASS_BLOCK", "PODZOL", "MYCELIUM", "DIRT_PATH" -> "DIRT";
-      case "DIRT", "COARSE_DIRT", "ROOTED_DIRT" -> "STONE";
-      default -> null;
-    };
   }
 }

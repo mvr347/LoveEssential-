@@ -125,16 +125,84 @@ class EventRulesTest {
   }
 
   @Test
-  void sealMeterFillsMeltsAndNeedsTime() {
-    var meter = new SealMeter(EventRules.sealMillis(12));
+  void progressMeterFillsMeltsAndNeedsTime() {
+    var meter = new ProgressMeter(EventRules.coolMillis(12));
     meter.advance(11_000, true);
     assertFalse(meter.done());
     meter.advance(4000, false);
     assertEquals(9000, meter.progress());
     meter.advance(3000, true);
     assertTrue(meter.done());
-    assertEquals(10_000, EventRules.sealMillis(1));
-    assertEquals(15_000, EventRules.sealMillis(99));
+    assertEquals(1.0, meter.fraction(), 1e-9);
+    assertEquals(8_000, EventRules.coolMillis(1));
+    assertEquals(30_000, EventRules.coolMillis(99));
+  }
+
+  @Test
+  void oneSplashNeverCoolsAMeteorite() {
+    // A body of about 500 blocks: a single block of water touches a handful, which is not enough at any sane fraction.
+    assertFalse(EventRules.wetEnough(1, 500, 0.15));
+    assertFalse(EventRules.wetEnough(30, 500, 0.15));
+    assertTrue(EventRules.wetEnough(75, 500, 0.15));
+    assertFalse(EventRules.wetEnough(10, 0, 0.15), "no body, nothing to cool");
+    assertTrue(EventRules.wetEnough(3, 20, 0.0), "the fraction is clamped from below, never zero");
+    assertFalse(EventRules.wetEnough(2, 20, 0.0), "and at least three blocks must be wet");
+  }
+
+  @Test
+  void coreStrikesNeedTheCooldown() {
+    int hits = EventRules.coreHit(0, 1000, -100_000, 500);
+    assertEquals(1, hits);
+    assertEquals(1, EventRules.coreHit(hits, 1200, 1000, 500), "an instant-break tool cannot empty the core");
+    assertEquals(2, EventRules.coreHit(hits, 1500, 1000, 500));
+    assertEquals(3, EventRules.coreHits(1));
+    assertEquals(16, EventRules.coreHits(99));
+    assertEquals(1, EventRules.guards(0));
+    assertEquals(4, EventRules.guards(9));
+  }
+
+  @Test
+  void riftDepthIsUnevenAndBounded() {
+    var seen = new java.util.HashSet<Integer>();
+    for (int seed = 0; seed < 20; seed++)
+      for (int i = -12; i <= 12; i++)
+        for (int k = -2; k <= 2; k++) {
+          int d = EventRules.riftDepth(seed, 1 - Math.abs(i) / 13.0, i, k);
+          assertTrue(d >= EventRules.RIFT_DEPTH_MIN && d <= EventRules.RIFT_DEPTH_MAX, "depth " + d);
+          seen.add(d);
+        }
+    assertTrue(seen.size() >= 6, "a rift floor has many different depths, not one slope: " + seen);
+    assertEquals(EventRules.riftDepth(5, 0.5, 3, 1), EventRules.riftDepth(5, 0.5, 3, 1), "same seed, same column");
+    var same = new java.util.HashSet<Integer>();
+    for (int i = -12; i <= 12; i++) same.add(EventRules.riftDepth(9, 1.0, i, 0));
+    assertTrue(same.size() > 2, "even along one level line the depth changes");
+  }
+
+  @Test
+  void scorchFadesWithDistanceAndOnlyTouchesNaturalGround() {
+    assertEquals(1.0, EventRules.scorchChance(1, 6), 1e-9);
+    assertTrue(EventRules.scorchChance(5, 6) < EventRules.scorchChance(2, 6));
+    assertEquals(0, EventRules.scorchChance(7, 6));
+    assertEquals(0, EventRules.scorchChance(1, 0));
+    assertTrue(EventRules.scorchable("GRASS_BLOCK"));
+    assertTrue(EventRules.scorchable("STONE"));
+    assertFalse(EventRules.scorchable("DIAMOND_ORE"));
+    assertFalse(EventRules.scorchable("OAK_PLANKS"));
+    assertFalse(EventRules.scorchable("WATER"));
+  }
+
+  @Test
+  void raiderMixFollowsWeights() {
+    var weights = new java.util.LinkedHashMap<String, Integer>();
+    weights.put("pillager", 50);
+    weights.put("ravager", 50);
+    weights.put("illusioner", 0);
+    var counts = new java.util.HashMap<String, Integer>();
+    var random = new Random(3);
+    for (int i = 0; i < 1000; i++) counts.merge(EventRules.pickWeighted(weights, random), 1, Integer::sum);
+    assertNull(counts.get("illusioner"), "a zero weight never wins");
+    assertTrue(counts.get("pillager") > 400 && counts.get("ravager") > 400);
+    assertNull(EventRules.pickWeighted(java.util.Map.of("pillager", 0), random));
   }
 
   @Test
@@ -165,13 +233,6 @@ class EventRulesTest {
     assertEquals(0, EventRules.approximate(10, 100, 0));
   }
 
-  @Test
-  void degradationChainsGrassToDirtToStone() {
-    assertEquals("DIRT", EventRules.degrade("GRASS_BLOCK"));
-    assertEquals("STONE", EventRules.degrade("DIRT"));
-    assertNull(EventRules.degrade("STONE"));
-    assertNull(EventRules.degrade("OAK_PLANKS"));
-  }
 
   @Test
   void waveDelayInBounds() {

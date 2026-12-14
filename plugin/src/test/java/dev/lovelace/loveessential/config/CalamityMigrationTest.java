@@ -44,6 +44,23 @@ class CalamityMigrationTest {
     assertEquals(24, config.getInt("events.mob-cap"));
     assertEquals(14, config.getInt("events.meteor.raiders-min"));
     assertEquals(15, config.getInt("events.meteor.raiders-max"), "an owner's own value stays");
-    assertEquals(4, config.getInt("events.scale-version"));
+    assertEquals(5, config.getInt("events.scale-version"));
+  }
+
+  @Test void raidDelayDefaultBecomesAFewSecondsButOwnValueStays() {
+    var old = new YamlConfiguration();
+    old.set("events.scale-version", 4);
+    old.set("events.meteor.raid-delay-seconds", 90);
+    ModuleConfigs.migrateCalamityScale(old);
+    assertEquals(5, old.getInt("events.meteor.raid-delay-seconds"));
+    var own = new YamlConfiguration();
+    own.set("events.scale-version", 4);
+    own.set("events.meteor.raid-delay-seconds", 120);
+    ModuleConfigs.migrateCalamityScale(own);
+    assertEquals(120, own.getInt("events.meteor.raid-delay-seconds"), "an owner's own value stays");
+    var ancient = new YamlConfiguration();
+    ancient.set("events.meteor.raid-delay-seconds", 300);
+    ModuleConfigs.migrateCalamityScale(ancient);
+    assertEquals(5, ancient.getInt("events.meteor.raid-delay-seconds"), "an old server walks every step");
   }
 }

@@ -46,6 +46,17 @@ public final class EventSettings {
     return c.getString(path, fallback);
   }
 
+  /** Raw map entries of a list in the config ({@code loot.meteor-extra}); an absent key is an empty table. */
+  public List<? extends java.util.Map<?, ?>> maps(String path) {
+    return c.getMapList(path);
+  }
+
+  /** A list of strings, or {@code fallback} when the key is absent or empty. */
+  public List<String> list(String path, List<String> fallback) {
+    var value = c.getStringList(path);
+    return value.isEmpty() ? fallback : value;
+  }
+
   /** Average starts per real hour for a kind and flavour, for example {@code rate("meteor", true)}. */
   public double rate(String kind, boolean loud) {
     return c.getDouble("rates." + (loud ? "loud-" : "quiet-") + kind + "-per-hour", loud ? 0.3 : 0.1);
@@ -68,6 +79,7 @@ public final class EventSettings {
     range(c, "site.min-distance", 20, 200);
     range(c, "site.max-distance", 30, 300);
     range(c, "site.player-clearance", 8, 64);
+    range(c, "site.loud-min-distance", 40, 1000);
     range(c, "site.event-gap", 32, 500);
     for (String key :
         List.of(
@@ -84,7 +96,10 @@ public final class EventSettings {
     range(c, "meteor.heat-damage", 0, 10);
     range(c, "meteor.ignite-chance", 0, 0.3);
     range(c, "meteor.ignite-radius", 1, EventRules.DEGRADE_MAX);
-    range(c, "meteor.raid-delay-seconds", 30, 3600);
+    range(c, "meteor.cool-seconds", EventRules.COOL_SECONDS_MIN, EventRules.COOL_SECONDS_MAX);
+    range(c, "meteor.cool-wet-fraction", 0.02, 0.6);
+    range(c, "meteor.raid-delay-seconds", 2, 3600);
+    for (String name : List.of("pillager", "vindicator", "ravager", "illusioner")) range(c, "meteor.raid-mix." + name, 0, 1000);
     range(c, "meteor.raid-duration-seconds", 60, 1800);
     range(c, "meteor.raiders-min", EventRules.RAID_MIN, EventRules.RAID_MAX);
     range(c, "meteor.raiders-max", EventRules.RAID_MIN, EventRules.RAID_MAX);
@@ -99,13 +114,12 @@ public final class EventSettings {
     range(c, "rift.lifetime-minutes-max", 3, 30);
     range(c, "rift.wave-seconds-min", 10, 300);
     range(c, "rift.wave-seconds-max", 10, 300);
-    range(c, "rift.heart-blocks", 0, 8);
+    range(c, "rift.core-hits", EventRules.CORE_HITS_MIN, EventRules.CORE_HITS_MAX);
+    range(c, "rift.guards", EventRules.GUARDS_MIN, EventRules.GUARDS_MAX);
+    range(c, "rift.core-hit-cooldown-ms", 100, 5000);
     range(c, "rift.wave-size-min", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.wave-size-max", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
-    range(c, "rift.seal-seconds", EventRules.SEAL_SECONDS_MIN, EventRules.SEAL_SECONDS_MAX);
-    range(c, "rift.degrade-radius", EventRules.DEGRADE_MIN, EventRules.DEGRADE_MAX);
-    range(c, "rift.degrade-chance", 0, 0.5);
-    range(c, "rift.degrade-max-blocks", 0, 24);
+    range(c, "rift.scorch-radius", 0, EventRules.SCORCH_MAX);
     for (String pair : List.of("meteor.raiders", "rift.wave-size", "rift.length", "rift.waves-minutes",
         "rift.lifetime-minutes"))
       if (c.getDouble(pair + "-min", 0) > c.getDouble(pair + "-max", Double.MAX_VALUE))
