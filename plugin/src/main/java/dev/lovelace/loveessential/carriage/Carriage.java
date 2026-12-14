@@ -598,6 +598,7 @@ public final class Carriage implements Listener, AutoCloseable {
       if (seconds > 0 && !Bypass.active(r.player)) cooldowns.put(r.player.getUniqueId(), System.currentTimeMillis() + seconds * 1000L);
       if (r.player.isOnline()) {
         lang.send(r.player, "carriage.arrived", Map.of("name", r.route.name()));
+        love.stat(r.player, "carriage.rides", 1);
         r.player.playSound(r.player.getLocation(), Sound.ENTITY_HORSE_GALLOP, .6f, 1f);
       }
     } else if (r.player.isOnline()) lang.send(r.player, "carriage.cancelled");

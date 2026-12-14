@@ -432,6 +432,45 @@ catalog:
     description: 'Поднимите 50 упавших игроков.'
     reward-text: 'Оформление входа и выхода «Ангел»'
     trigger: {type: counter, key: revive.saved, at-least: 50}
+  # 2026-12-14: ачивки по последним изменениям (стихийные события и возничий). Метрики публикует сам LoveEssential через StatBus:
+  # meteor.cooled - участнику, когда метеорит остыл; rift.sealed - участникам запечатанной трещины; carriage.rides - за каждую
+  # состоявшуюся поездку возничего (отменённая и возвращённая поездка не считается).
+  meteor_1:
+    category: play
+    rarity: COMMON
+    name: 'Остудить небесный камень'
+    description: 'Помогите остудить упавший метеорит водой.'
+    trigger: {type: counter, key: meteor.cooled, at-least: 1}
+  meteor_10:
+    category: play
+    rarity: EPIC
+    name: 'Хранитель небес'
+    description: 'Остудите 10 упавших метеоритов.'
+    trigger: {type: counter, key: meteor.cooled, at-least: 10}
+  rift_1:
+    category: play
+    rarity: RARE
+    name: 'Запечатать бездну'
+    description: 'Помогите запечатать трещину в земле.'
+    trigger: {type: counter, key: rift.sealed, at-least: 1}
+  rift_10:
+    category: play
+    rarity: EPIC
+    name: 'Страж разлома'
+    description: 'Запечатайте 10 трещин.'
+    trigger: {type: counter, key: rift.sealed, at-least: 10}
+  carriage_1:
+    category: play
+    rarity: COMMON
+    name: 'Пассажир'
+    description: 'Совершите поездку с возничим.'
+    trigger: {type: counter, key: carriage.rides, at-least: 1}
+  carriage_25:
+    category: play
+    rarity: RARE
+    name: 'Завсегдатай дорог'
+    description: 'Совершите 25 поездок с возничим.'
+    trigger: {type: counter, key: carriage.rides, at-least: 25}
   collector_10:
     category: play
     rarity: RARE

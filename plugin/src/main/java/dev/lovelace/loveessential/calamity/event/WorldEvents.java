@@ -977,6 +977,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   private void extinguish(Meteor m) {
     m.cooledAge = m.age;
+    for (UUID id : m.participants) {
+      var p = Bukkit.getPlayer(id);
+      if (p != null) love.stat(p, "meteor.cooled", 1);
+    }
     var core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
     String custom = cfg().s("meteor.cooled-itemsadder-id", "");
     var cooled = Material.matchMaterial(cfg().s("meteor.cooled-material", "OBSIDIAN"));
@@ -1429,6 +1433,11 @@ public final class WorldEvents implements Listener, AutoCloseable {
     for (int[] c : r.cells) particles(new Location(r.world, c[0] + 0.5, c[3] + 1, c[2] + 0.5), Particle.END_ROD, 4, 0.5, 0.08);
     shake(r.center(), 30, 3);
     reward(r);
+    // Achievements: every participant (and the one who sealed it) gets one sealed rift, even when out of reward range.
+    for (UUID id : r.participants) {
+      var p = Bukkit.getPlayer(id);
+      if (p != null) love.stat(p, "rift.sealed", 1);
+    }
     for (Player p : near(r.world, r.x, r.z, e.d("announce-radius", 150))) lang.send(p, "calamity.rift-sealed");
   }
 
