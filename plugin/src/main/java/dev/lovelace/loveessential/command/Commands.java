@@ -661,6 +661,8 @@ public final class Commands implements CommandExecutor, TabCompleter {
       }
       case "route", "маршрут" -> npcRoute(p, args);
       case "hours", "часы" -> npcHours(p, args);
+      case "windows", "окна" -> npcWindows(p, args);
+      case "traj", "траектория" -> npcTraj(p, args);
       default -> lang.send(p, "help.npc-commands");
     }
   }
@@ -771,7 +773,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
           return;
         }
         try {
-          route = new Route(Route.Mode.valueOf(args[2].toUpperCase(Locale.ROOT)), points);
+          route = route.withMain(Route.Mode.valueOf(args[2].toUpperCase(Locale.ROOT)), points);
         } catch (IllegalArgumentException bad) {
           usage(p, "/npc route mode <ONCE|LOOP|RANDOM|PING_PONG> [NPC]");
           return;
@@ -798,7 +800,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
         return;
       }
     }
-    var saved = n.withRoute(sub.equals("mode") ? route : new Route(route.mode(), points));
+    var saved = n.withRoute(sub.equals("mode") ? route : route.withMain(route.mode(), points));
     complete(p, npcs.save(saved, n.revision(), p.getUniqueId().toString()), "npc.route-saved");
   }
 
@@ -839,6 +841,182 @@ public final class Commands implements CommandExecutor, TabCompleter {
         .withSetting("hour-from", Integer.toString(NpcHours.toTick(from)))
         .withSetting("hour-to", Integer.toString(NpcHours.toTick(to) - 1 < 0 ? 23999 : NpcHours.toTick(to) - 1));
     complete(p, npcs.save(saved, n.revision(), p.getUniqueId().toString()), "npc.hours-set");
+  }
+
+
+  /**
+   * {@code /npc windows <с-до>[,<с-до>...]|off [NPC]}: the NPC shows up only in these game-clock windows (several per day, 6 = sunrise),
+   * e.g. {@code 6-12,18-22}. {@link NpcWindows} reads the text; an unreadable value is refused whole.
+   */
+  private void npcWindows(Player p, String[] args) {
+    permission(p, "publish");
+    if (args.length < 2) {
+      usage(p, "/npc windows <с-до>[,<с-до>] [NPC] | /npc windows off [NPC]");
+      return;
+    }
+    boolean off = args[1].equalsIgnoreCase("off") || args[1].equalsIgnoreCase("выкл");
+    if (!off && !NpcWindows.valid(args[1])) {
+      usage(p, "/npc windows 6-12,18-22 (часы 0-24, разные концы, до " + NpcWindows.MAX + " окон)");
+      return;
+    }
+    var n = npcSelection.target(p, args.length > 2 ? args[2] : null);
+    var saved = n.withSetting("windows", off ? null : args[1]);
+    complete(p, npcs.save(saved, n.revision(), p.getUniqueId().toString()), off ? "npc.windows-off" : "npc.windows-set",
+        Map.of("windows", off ? "" : args[1]));
+  }
+
+  private static boolean isNumber(String text) {
+    try {
+      Integer.parseInt(text);
+      return true;
+    } catch (NumberFormatException bad) {
+      return false;
+    }
+  }
+
+  /**
+   * {@code /npc traj ...}: any number of named trajectories on an NPC. {@code main} is the ordinary route ({@code /npc route} edits the
+   * same one). The name is in every command, so there is no hidden "currently edited" state to forget or to clean up on quit.
+   */
+  private void npcTraj(Player p, String[] args) {
+    permission(p, "path");
+    if (args.length < 2) {
+      lang.send(p, "npc.traj-usage");
+      return;
+    }
+    String first = args[1].toLowerCase(Locale.ROOT);
+    switch (first) {
+      case "list" -> {
+        var n = npcSelection.target(p, args.length > 2 ? args[2] : null);
+        var route = n.route();
+        lang.send(p, "npc.traj-list", Map.of("pick", route.pick()));
+        for (int i = 0; i < route.trajectories(); i++)
+          lang.send(p, "npc.traj-line", Map.of("name", i == 0 ? "main" : route.more().get(i - 1).name(),
+              "count", Integer.toString(route.pointsOf(i).size()), "mode", route.modeOf(i).name()));
+        return;
+      }
+      case "create" -> {
+        if (args.length < 3) {
+          lang.send(p, "npc.traj-usage");
+          return;
+        }
+        String name = args[2].toLowerCase(Locale.ROOT);
+        var n = npcSelection.target(p, args.length > 3 ? args[3] : null);
+        if (!name.matches("[a-z0-9_-]{1,24}") || n.route().indexOf(name) >= 0) throw new IllegalArgumentException("npc.traj-exists");
+        var more = new ArrayList<>(n.route().more());
+        more.add(new Route.Trajectory(name, Route.Mode.LOOP, List.of()));
+        complete(p, npcs.save(n.withRoute(n.route().withMore(more)), n.revision(), p.getUniqueId().toString()), "npc.traj-created",
+            Map.of("name", name));
+        return;
+      }
+      case "delete" -> {
+        if (args.length < 3) {
+          lang.send(p, "npc.traj-usage");
+          return;
+        }
+        var n = npcSelection.target(p, args.length > 3 ? args[3] : null);
+        int index = n.route().indexOf(args[2]);
+        if (index <= 0) throw new IllegalArgumentException("npc.traj-none");
+        var more = new ArrayList<>(n.route().more());
+        more.remove(index - 1);
+        complete(p, npcs.save(n.withRoute(n.route().withMore(more)), n.revision(), p.getUniqueId().toString()), "npc.traj-deleted",
+            Map.of("name", args[2].toLowerCase(Locale.ROOT)));
+        return;
+      }
+      case "pick" -> {
+        String rule = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "";
+        if (!rule.equals("sequential") && !rule.equals("random")) {
+          lang.send(p, "npc.traj-usage");
+          return;
+        }
+        var n = npcSelection.target(p, args.length > 3 ? args[3] : null);
+        complete(p, npcs.save(n.withRoute(n.route().withPick(rule)), n.revision(), p.getUniqueId().toString()), "npc.traj-pick",
+            Map.of("pick", rule));
+        return;
+      }
+      default -> {}
+    }
+    // /npc traj <name|main> <op> ...
+    String op = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "list";
+    int npcArg;
+    switch (op) {
+      case "remove", "mode" -> npcArg = 4;
+      case "pose", "wait" -> npcArg = 5;
+      case "add" -> {
+        npcArg = 3;
+        while (npcArg < args.length && (isNumber(args[npcArg]) || NpcPoses.valid(args[npcArg]))) npcArg++;
+      }
+      default -> npcArg = 3;
+    }
+    var n = npcSelection.target(p, args.length > npcArg ? args[npcArg] : null);
+    var route = n.route();
+    int index = route.indexOf(args[1]);
+    if (index < 0) throw new IllegalArgumentException("npc.traj-none");
+    var mode = route.modeOf(index);
+    var points = new ArrayList<>(route.pointsOf(index));
+    switch (op) {
+      case "list" -> {
+        for (int i = 0; i < points.size(); i++) {
+          var pt = points.get(i);
+          lang.send(p, "npc.route-point", Map.of("index", Integer.toString(i + 1),
+              "x", String.format(Locale.ROOT, "%.1f", pt.position().x()), "y", String.format(Locale.ROOT, "%.1f", pt.position().y()),
+              "z", String.format(Locale.ROOT, "%.1f", pt.position().z())));
+        }
+        return;
+      }
+      case "clear" -> points.clear();
+      case "undo" -> {
+        if (points.isEmpty()) throw new IllegalArgumentException("validation.points");
+        points.removeLast();
+      }
+      case "remove" -> {
+        if (args.length < 4) {
+          lang.send(p, "npc.traj-usage");
+          return;
+        }
+        points = new ArrayList<>(dev.lovelace.loveessential.npc.RouteEdit.remove(points, args[3]));
+      }
+      case "mode" -> {
+        try {
+          mode = Route.Mode.valueOf((args.length > 3 ? args[3] : "").toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException bad) {
+          lang.send(p, "npc.traj-usage");
+          return;
+        }
+      }
+      case "pose", "wait" -> {
+        try {
+          int at = Integer.parseInt(args[3]) - 1;
+          var old = points.get(at);
+          String value = args[4];
+          boolean pose = op.equals("pose");
+          if (pose && !value.equalsIgnoreCase("none") && !NpcPoses.valid(value)) throw new IllegalArgumentException("validation.pose");
+          points.set(at, new Route.Point(old.position(), pose ? old.waitTicks() : Integer.parseInt(value), old.speed(), old.radius(),
+              old.condition(), old.actions(), pose ? (value.equalsIgnoreCase("none") ? "" : value.toUpperCase(Locale.ROOT)) : old.pose()));
+        } catch (NumberFormatException | IndexOutOfBoundsException bad) {
+          lang.send(p, "npc.traj-usage");
+          return;
+        }
+      }
+      case "add" -> {
+        int wait = 20;
+        String pose = "";
+        for (int i = 3; i < npcArg; i++) {
+          if (isNumber(args[i])) wait = Math.clamp(Integer.parseInt(args[i]), 0, 72000);
+          else pose = args[i].toUpperCase(Locale.ROOT);
+        }
+        var at = p.getLocation();
+        if (!love.territorialAccess(p, at)) throw new IllegalArgumentException("errors.territory");
+        if (points.size() >= plugin.getConfig().getInt("npc.max-route-points", 128)) throw new IllegalArgumentException("validation.points");
+        if (!p.getWorld().getUID().equals(n.spawn().world())) throw new IllegalArgumentException("validation.world-transition");
+        points.add(new Route.Point(Position.of(at), wait, 1, .5, Condition.always(), List.of(), pose));
+      }
+      default -> {
+        lang.send(p, "npc.traj-usage");
+        return;
+      }
+    }
+    complete(p, npcs.save(n.withRoute(route.replace(index, mode, points)), n.revision(), p.getUniqueId().toString()), "npc.traj-saved");
   }
 
   private void npcMoveHere(Player p, NpcDefinition n) {
@@ -1249,6 +1427,21 @@ public final class Commands implements CommandExecutor, TabCompleter {
                       plugin.getLogger().log(java.util.logging.Level.WARNING, "Reload failed; the previous settings stay active", error);
                       lang.error(sender, error);
                     }));
+  }
+
+  private void complete(CommandSender sender, CompletableFuture<?> future, String success, Map<String, String> vars) {
+    future.whenComplete(
+        (v, error) ->
+            main.execute(
+                () ->
+                    lang.send(
+                        sender,
+                        error == null
+                            ? success
+                            : root(error) instanceof SqliteStore.Conflict
+                                ? "errors.conflict"
+                                : "errors.storage",
+                        error == null ? vars : Map.of())));
   }
 
   private void complete(CommandSender sender, CompletableFuture<?> future, String success) {

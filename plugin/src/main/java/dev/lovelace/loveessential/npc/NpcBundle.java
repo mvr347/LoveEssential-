@@ -83,10 +83,9 @@ public record NpcBundle(int format, NpcDefinition npc, Map<String, String> texts
                                         a.condition(),
                                         actions.apply(a.actions())))
                             .toList())));
-    var route =
-        new Route(
-            npc.route().mode(),
-            npc.route().points().stream()
+    java.util.function.UnaryOperator<List<Route.Point>> rebuild =
+        list ->
+            list.stream()
                 .map(
                     p ->
                         new Route.Point(
@@ -95,8 +94,17 @@ public record NpcBundle(int format, NpcDefinition npc, Map<String, String> texts
                             p.speed(),
                             p.radius(),
                             p.condition(),
-                            actions.apply(p.actions())))
-                .toList());
+                            actions.apply(p.actions()),
+                            p.pose()))
+                .toList();
+    var route =
+        new Route(
+            npc.route().mode(),
+            rebuild.apply(npc.route().points()),
+            npc.route().more().stream()
+                .map(t -> new Route.Trajectory(t.name(), t.mode(), rebuild.apply(t.points())))
+                .toList(),
+            npc.route().pick());
     var options = new HashMap<>(npc.settings());
     if (options.containsKey("description-key"))
       options.put("description-key", text.apply(options.get("description-key")));

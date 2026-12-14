@@ -128,7 +128,7 @@ menus:
         route-tool: <gold>Редактор маршрута — ПКМ добавляет вашу позицию
         confirm-discard: <yellow>Введите DELETE для отмены черновика.
         prompt-value: <yellow>Введите значение в чат.
-        prompt-mode: '<yellow>Режим: ONCE, LOOP, PING_PONG, RANDOM.'
+        prompt-mode: '<yellow>Режим: ONCE, LOOP, PING_PONG, RANDOM, HOP.'
         prompt-point: '<yellow>Введите: номер поле значение. Поля: wait, speed, radius, position, condition, actions.'
         prompt-node: '<yellow>Введите: id_узла текст реплики.'
         prompt-answer: '<yellow>Введите: узел id_ответа следующий_узел|end текст ответа.'
@@ -329,7 +329,7 @@ menus:
           follow-distance: '<gray>На каком расстоянии остановиться при сопровождении: 1–32 блока.'
           stuck-ticks: <gray>Сколько тиков ждать при препятствии перед повторным поиском пути. 20 тиков = 1 секунда.
           point-add: <gray>Добавить вашу позицию в конец маршрута. Сначала встаньте на безопасное место.
-          point-mode: <gray>ONCE — один проход; LOOP — круг; PING_PONG — туда-обратно; RANDOM — случайная точка.
+          point-mode: <gray>ONCE — один проход; LOOP — круг; PING_PONG — туда-обратно; RANDOM — случайная точка; HOP — телепорт по точкам в случайном порядке.
           point-record: <gray>Переключает запись точек при вашем движении. Повторное нажатие выключает запись.
           point-tool: <gray>Выдаёт инструмент. ПКМ добавляет вашу текущую позицию в маршрут.
           point-show: <gray>Показывает точки частицами только вам.
@@ -503,6 +503,8 @@ messages:
     lang: <red>Отсутствует ключ в конфиге модуля.
     option: <red>Неизвестная настройка или значение вне допустимых границ.
     points: <red>Достигнут лимит точек маршрута.
+    trajectories: '<red>Некорректные траектории: имя a-z, 0-9, _ или -, до 24 символов, не «main», без повторов, не больше 64.'
+    pose: '<red>Поза точки: STAND, SIT, LIE или AUTO.'
     world-transition: <red>Обычный маршрут не может соединять разные миры.
     dialog: <red>В диалоге есть некорректный узел, ответ или переход.
     condition: <red>Условие не зарегистрировано или имеет неверную структуру.
@@ -530,6 +532,8 @@ messages:
     - <gray>/npc route add [x y z] | list | mode <режим> | test [номер] — маршрут без мастера, test показывает проход
     - <gray>/npc route remove <номер | от-до | от- | -до | all> | keep <N> | undo | clear — удалить точки: одну, диапазон, все; оставить первые N
     - <gray>/npc hours <с> <до> [номер] | off — NPC работает только в эти игровые часы (6 — рассвет)
+    - <gray>/npc windows 6-12,18-22 | off — несколько окон показа в сутки
+    - <gray>/npc traj list | create <имя> | delete <имя> | pick <sequential|random> — траектории NPC; /npc traj <имя|main> add [ждать] [SIT|LIE|AUTO] | list | remove | clear | undo | mode <режим> | pose <№> <поза> | wait <№> <тики>
     - <gold>Поиск
     - <gray>/npc list [все|вкл|выкл|рядом [радиус]|мир <имя>] [страница] — список в чате; /npc list без параметров открывает меню
     - <gray>/npc near [радиус] — NPC поблизости, ближайшие первыми
@@ -635,6 +639,18 @@ messages:
     path-draft-opened: '<yellow>Для «<op>» открыт черновик этого NPC. Повторите команду, когда он загрузится (правки существующего NPC публикуются сами).'
     hours-set: '<green>NPC работает только в указанные часы, в остальное время он не отвечает.'
     hours-off: '<green>Ограничение по часам снято.'
+    # 2026-12-14: несколько окон показа в сутки и именованные траектории (/npc windows, /npc traj).
+    windows-set: '<green>NPC показывается только в окна: <white><windows></white>.'
+    windows-off: '<green>Окна показа сняты: NPC виден всегда.'
+    traj-usage: '<yellow>/npc traj list | create <имя> | delete <имя> | pick <sequential|random> | <имя|main> add [ждать] [поза] | list | remove <номер|от-до|all> | clear | undo | mode <режим> | pose <номер> <поза> | wait <номер> <тики>'
+    traj-list: '<gold>Траектории (выбор следующей: <white><pick></white>):'
+    traj-line: '<gray><name>: <white><count></white> точек, режим <white><mode></white>'
+    traj-created: '<green>Траектория «<name>» создана. Добавляйте точки: /npc traj <name> add'
+    traj-deleted: '<green>Траектория «<name>» удалена.'
+    traj-none: '<red>Такой траектории нет. Список: /npc traj list'
+    traj-exists: '<red>Траектория с таким именем уже есть (или имя «main»).'
+    traj-saved: '<green>Траектория сохранена.'
+    traj-pick: '<green>Следующую траекторию NPC выбирает так: <white><pick></white>.'
     # 2026-11-30: несколько мест NPC по времени суток (/npc place). Часы игровые: 6 — рассвет, 12 — полдень, 18 — закат, 0 — полночь.
     place-added: '<green>Место добавлено: NPC будет стоять здесь в указанные часы. <gray>Список: /npc place list'
     place-removed: '<green>Место убрано.'

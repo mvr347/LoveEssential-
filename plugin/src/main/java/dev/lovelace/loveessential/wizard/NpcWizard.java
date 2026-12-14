@@ -1211,7 +1211,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
     var points = new ArrayList<>(route.points());
     points.add(
         new Route.Point(Position.of(p.getLocation()), 20, 1, .5, Condition.always(), List.of()));
-    routeChange(w, new Route(route.mode(), points));
+    routeChange(w, route.withMain(route.mode(), points));
     lang.send(p, "wizard.point-added", Map.of("point", Integer.toString(points.size())));
   }
 
@@ -1226,21 +1226,21 @@ public final class NpcWizard implements Listener, AutoCloseable {
       case "test" -> preview(p);
       case "pause", "resume", "step" -> npcs.controlPreview(p, op);
       case "mode" ->
-          routeChange(w, new Route(Route.Mode.valueOf(args[0].toUpperCase(Locale.ROOT)), points));
+          routeChange(w, route.withMain(Route.Mode.valueOf(args[0].toUpperCase(Locale.ROOT)), points));
       case "remove" -> {
         // 2026-12-13: one number, a range (5-20), a tail (5-), a head (-3) or "all": a pile of points added by mistake goes in one command.
         if (args.length < 1) throw new IllegalArgumentException("errors.input");
-        routeChange(w, new Route(route.mode(), RouteEdit.remove(points, args[0])));
+        routeChange(w, route.withMain(route.mode(), RouteEdit.remove(points, args[0])));
       }
-      case "clear" -> routeChange(w, new Route(route.mode(), new ArrayList<>()));
+      case "clear" -> routeChange(w, route.withMain(route.mode(), new ArrayList<>()));
       case "keep" -> {
         if (args.length < 1) throw new IllegalArgumentException("errors.input");
-        routeChange(w, new Route(route.mode(), RouteEdit.keep(points, Integer.parseInt(args[0]))));
+        routeChange(w, route.withMain(route.mode(), RouteEdit.keep(points, Integer.parseInt(args[0]))));
       }
       case "move" -> {
         var point = points.remove(Integer.parseInt(args[0]) - 1);
         points.add(Integer.parseInt(args[1]) - 1, point);
-        routeChange(w, new Route(route.mode(), points));
+        routeChange(w, route.withMain(route.mode(), points));
       }
       case "point" -> {
         int i = Integer.parseInt(args[0]) - 1;
@@ -1255,8 +1255,9 @@ public final class NpcWizard implements Listener, AutoCloseable {
                 field.equals("speed") ? Double.parseDouble(value) : old.speed(),
                 field.equals("radius") ? Double.parseDouble(value) : old.radius(),
                 field.equals("condition") ? gson.fromJson(value, Condition.class) : old.condition(),
-                field.equals("actions") ? gson.fromJson(value, type) : old.actions()));
-        routeChange(w, new Route(route.mode(), points));
+                field.equals("actions") ? gson.fromJson(value, type) : old.actions(),
+                old.pose()));
+        routeChange(w, route.withMain(route.mode(), points));
       }
       case "undo" -> {
         if (!w.undo.isEmpty()) {

@@ -184,6 +184,9 @@ public final class NpcService implements Listener, AutoCloseable {
     final boolean preview;
     final NpcDefinition previewDefinition;
     int point, direction = 1, wait, stuck, failures;
+    /** Index of the trajectory being walked (0 = the main route) and whether a point's pose is held right now. */
+    int traj;
+    boolean posed;
     long pauseUntil;
     boolean planning, finished;
     List<PathSearch.Cell> path = List.of();
@@ -607,17 +610,20 @@ public final class NpcService implements Listener, AutoCloseable {
     String pose = n.option("pose", "STANDING");
     boolean sitting = pose.equals("SITTING");
     if (!pose.equals(NpcPose.AUTO) && !sitting) return;
-    var kind = NpcPose.Kind.SIT;
-    if (!sitting) {
-      var at = e.getLocation();
-      var block = at.getBlock();
-      kind = NpcPose.forBlock(block.getType().name());
-      if (kind == NpcPose.Kind.STAND) {
-        block = block.getRelative(org.bukkit.block.BlockFace.DOWN);
-        kind = NpcPose.forBlock(block.getType().name());
-      }
-      if (kind == NpcPose.Kind.STAND) return;
-    }
+    var kind = sitting ? NpcPose.Kind.SIT : autoKind(e);
+    if (kind == NpcPose.Kind.STAND) return;
+    seatAs(e, kind);
+  }
+
+  /** What the block the entity stands in or on invites: a bed lies, a cushion sits, anything else stands. */
+  private static NpcPose.Kind autoKind(LivingEntity e) {
+    var block = e.getLocation().getBlock();
+    var kind = NpcPose.forBlock(block.getType().name());
+    if (kind == NpcPose.Kind.STAND) kind = NpcPose.forBlock(block.getRelative(org.bukkit.block.BlockFace.DOWN).getType().name());
+    return kind;
+  }
+
+  private void seatAs(LivingEntity e, NpcPose.Kind kind) {
     if (kind == NpcPose.Kind.LIE) {
       e.setGravity(false);
       e.setPose(Pose.SLEEPING, true);
@@ -917,6 +923,11 @@ public final class NpcService implements Listener, AutoCloseable {
 
   private boolean scheduled(NpcDefinition n) {
     if (n.flag("routine-enabled", false) && routine(n) == NpcRoutine.State.AWAY) return false;
+    var windows = n.option("windows", "");
+    if (!windows.isBlank()) {
+      var w = Bukkit.getWorld(n.spawn().world());
+      if (w == null || !NpcWindows.active(NpcWindows.parse(windows), w.getTime())) return false;
+    }
     if (!n.flag("enabled-hours", false)) return true;
     var world = Bukkit.getWorld(n.spawn().world());
     if (world == null) return false;
@@ -984,6 +995,59 @@ public final class NpcService implements Listener, AutoCloseable {
     }
   }
 
+  /**
+   * 2026-12-14: a trajectory point may carry a pose (sit on a cushion, lie on a bed). It is held for the wait at that point and
+   * dropped by {@link #standUp} before the NPC walks on. An NPC whose own pose is already fixed (sitting NPCs) is left alone.
+   */
+  private void applyPose(Live l, String pose) {
+    if (pose == null || pose.isBlank() || placed.containsKey(l.entity.getUniqueId())) return;
+    var kind =
+        switch (pose.toUpperCase(Locale.ROOT)) {
+          case "SIT", "SITTING" -> NpcPose.Kind.SIT;
+          case "LIE", "SLEEPING" -> NpcPose.Kind.LIE;
+          case "AUTO" -> autoKind(l.entity);
+          default -> NpcPose.Kind.STAND;
+        };
+    if (kind == NpcPose.Kind.STAND) return;
+    seatAs(l.entity, kind);
+    l.posed = true;
+  }
+
+  private void standUp(Live l) {
+    l.posed = false;
+    var held = placed.remove(l.entity.getUniqueId());
+    if (held == null) return;
+    if (held.seat() != null) held.seat().remove();
+    l.entity.setGravity(true);
+    l.entity.setPose(Pose.STANDING, false);
+  }
+
+  /** Moves on to the next trajectory when the route has several; false (nothing changed) with a single one. */
+  private boolean nextTrajectory(Live l, NpcDefinition n) {
+    if (n.route().trajectories() <= 1) return false;
+    l.traj = n.route().next(l.traj, random);
+    l.point = 0;
+    l.direction = 1;
+    l.finished = false;
+    return true;
+  }
+
+  /** HOP: no walking; when nobody is close nothing happens, otherwise the NPC appears at another point and waits there. */
+  private void hop(Live l, NpcDefinition n, List<Route.Point> points) {
+    Player actor = target(l, n.number("activation-range", 48));
+    if (actor == null) return;
+    int next = points.size() == 1 ? 0 : (l.point + 1 + random.nextInt(points.size() - 1)) % points.size();
+    var point = points.get(next);
+    var to = point.position().location();
+    if (!to.getWorld().equals(l.entity.getWorld()) || conditions.test(actor, point.condition()) != Verdict.ALLOW) return;
+    l.point = next;
+    moveTo(l, n, to);
+    l.entity.setRotation(point.position().yaw(), point.position().pitch());
+    l.wait = point.waitTicks();
+    if (!l.preview) actions.execute(actor, point.actions());
+    applyPose(l, point.pose());
+  }
+
   private void moveTo(Live l, NpcDefinition n, Location to) {
     l.entity.teleport(to);
     l.last = to;
@@ -1009,8 +1073,15 @@ public final class NpcService implements Listener, AutoCloseable {
       l.wait--;
       return;
     }
+    if (l.posed) standUp(l);
     if (l.finished) return;
-    var points = n.route().points();
+    var route = n.route();
+    if (l.traj >= route.trajectories()) {
+      l.traj = 0; // the route was edited and the trajectory is gone
+      l.point = 0;
+    }
+    var points = route.pointsOf(l.traj);
+    var mode = route.modeOf(l.traj);
     String movement = state == null ? n.option("movement", "route")
         : state == NpcRoutine.State.WORK ? "home" : "route";
     boolean follow = movement.equals("follow");
@@ -1039,6 +1110,10 @@ public final class NpcService implements Listener, AutoCloseable {
           <= Math.pow(n.number("follow-distance", 3), 2)) return;
     } else {
       if (points.isEmpty() || movement.equals("stationary")) return;
+      if (mode == Route.Mode.HOP) {
+        hop(l, n, points);
+        return;
+      }
       point = points.get(Math.min(l.point, points.size() - 1));
       destination = point.position().location();
       if (!destination.getWorld().equals(l.entity.getWorld())) return;
@@ -1050,19 +1125,26 @@ public final class NpcService implements Listener, AutoCloseable {
         if (!l.preview) actions.execute(actor, point.actions());
         l.path = List.of();
         l.pathIndex = 0;
-        switch (n.route().mode()) {
+        applyPose(l, point.pose());
+        switch (mode) {
           case ONCE -> {
-            if (l.point == points.size() - 1) l.finished = true;
-            else l.point++;
+            if (l.point == points.size() - 1) {
+              if (!nextTrajectory(l, n)) l.finished = true;
+            } else l.point++;
           }
-          case LOOP -> l.point = (l.point + 1) % points.size();
-          case RANDOM -> l.point = random.nextInt(points.size());
+          case LOOP -> {
+            l.point = (l.point + 1) % points.size();
+            if (l.point == 0) nextTrajectory(l, n);
+          }
+          case RANDOM, HOP -> l.point = random.nextInt(points.size());
           case PING_PONG -> {
             if (points.size() > 1) {
+              boolean back = l.point == 0 && l.direction == -1;
               if (l.point == points.size() - 1) l.direction = -1;
               else if (l.point == 0) l.direction = 1;
               l.point += l.direction;
-            }
+              if (back) nextTrajectory(l, n);
+            } else nextTrajectory(l, n);
           }
         }
         return;

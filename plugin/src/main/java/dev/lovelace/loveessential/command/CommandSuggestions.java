@@ -31,6 +31,11 @@ public final class CommandSuggestions {
           Map.entry("publish", "publish"),
           Map.entry("preview", "edit"),
           Map.entry("path", "path"),
+          // 2026-12-14: route, hours, windows and traj were missing here, so their tab completion needed the admin permission.
+          Map.entry("route", "path"),
+          Map.entry("traj", "path"),
+          Map.entry("hours", "publish"),
+          Map.entry("windows", "publish"),
           Map.entry("dialog", "dialog"),
           Map.entry("clone", "create"),
           Map.entry("export", "export"),
@@ -69,6 +74,10 @@ public final class CommandSuggestions {
           Map.entry("изменить", "edit"),
           Map.entry("настроить", "set"),
           Map.entry("путь", "path"),
+          Map.entry("маршрут", "path"),
+          Map.entry("траектория", "path"),
+          Map.entry("часы", "publish"),
+          Map.entry("окна", "publish"),
           Map.entry("диалог", "dialog"),
           Map.entry("расписание", "schedule"),
           Map.entry("скин", "skin"),
@@ -279,9 +288,25 @@ public final class CommandSuggestions {
         }
         return result;
       }
+      if (op.equals("hours") || op.equals("часы")) {
+        if (args.length == 2) return List.of("off", "6", "12", "18", "0");
+        if (args.length == 3) return List.of("6", "12", "18", "24");
+      }
+      if (op.equals("windows") || op.equals("окна")) {
+        if (args.length == 2) return List.of("off", "6-12", "6-12,18-22", "18-6");
+      }
+      if (op.equals("traj") || op.equals("траектория")) {
+        if (args.length == 2) return List.of("list", "create", "delete", "pick", "main");
+        if (args.length == 3 && args[1].equals("pick")) return List.of("sequential", "random");
+        if (args.length == 3 && !List.of("list", "create", "delete").contains(args[1]))
+          return List.of("add", "list", "remove", "clear", "undo", "mode", "pose", "wait");
+        if (args.length >= 4 && args[2].equals("mode")) return List.of("ONCE", "LOOP", "PING_PONG", "RANDOM", "HOP");
+        if (args.length >= 4 && args[2].equals("add")) return List.of("SIT", "LIE", "AUTO", "STAND", "20", "100");
+        if (args.length == 5 && args[2].equals("pose")) return List.of("SIT", "LIE", "AUTO", "STAND", "none");
+      }
       if (op.equals("route") || op.equals("маршрут")) {
         if (args.length == 2) return List.of("add", "list", "remove", "keep", "undo", "clear", "mode", "test");
-        if (args.length == 3 && args[1].equals("mode")) return List.of("ONCE", "LOOP", "PING_PONG", "RANDOM");
+        if (args.length == 3 && args[1].equals("mode")) return List.of("ONCE", "LOOP", "PING_PONG", "RANDOM", "HOP");
         if (args.length == 3 && args[1].equals("remove")) return List.of("all", "1", "1-5", "5-");
       }
       if (op.equals("path")) {
@@ -292,7 +317,7 @@ public final class CommandSuggestions {
         if (args.length == 3 && args[1].equals("remove")) return List.of("all", "1", "1-5", "5-");
         if (args.length == 3 && args[1].equals("wizard")) return ids();
         if (args.length == 3 && args[1].equals("mode"))
-          return List.of("ONCE", "LOOP", "PING_PONG", "RANDOM");
+          return List.of("ONCE", "LOOP", "PING_PONG", "RANDOM", "HOP");
         if (args.length == 4 && args[1].equals("point"))
           return List.of("wait", "speed", "radius", "position", "condition", "actions");
       }

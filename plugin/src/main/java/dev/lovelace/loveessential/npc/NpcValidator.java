@@ -6,6 +6,9 @@ import java.util.function.Predicate;
 
 /** Pure validation shared by API, imports and in-game editor. Error strings are lang keys. */
 public final class NpcValidator {
+  /** Extra trajectories one NPC may have (the main route is not counted). */
+  static final int MAX_TRAJECTORIES = 64;
+
   public static final Set<String> BOOLEAN_OPTIONS =
       Set.of(
           "look-at",
@@ -62,6 +65,7 @@ public final class NpcValidator {
                 "skin",
                 "pose",
                 "movement",
+                "windows",
                 "stuck-policy",
                 "main-hand",
                 "off-hand",
@@ -91,6 +95,7 @@ public final class NpcValidator {
     return switch (k) {
       case "off-duty" -> Set.of("walk", "away").contains(v);
       case "movement" -> Set.of("route", "follow", "stationary").contains(v);
+      case "windows" -> NpcWindows.valid(v);
       case "interaction-mode" -> Set.of("RIGHT_CLICK", "LEFT_CLICK", "BOTH").contains(v);
       case "interaction-sound" -> {
         if (v.isEmpty()) yield true;
@@ -151,9 +156,18 @@ public final class NpcValidator {
     check(n.access(), errors, 0);
     actions(n.actions(), errors);
     if (n.route().points().size() > maxPoints) errors.add("validation.points");
-    for (var p : n.route().points()) {
+    if (n.route().more().size() > MAX_TRAJECTORIES) errors.add("validation.trajectories");
+    var names = new HashSet<String>();
+    var all = new ArrayList<>(n.route().points());
+    for (var t : n.route().more()) {
+      if (!t.name().matches("[a-z0-9_-]{1,24}") || t.name().equals("main") || !names.add(t.name())) errors.add("validation.trajectories");
+      if (t.points().size() > maxPoints) errors.add("validation.points");
+      all.addAll(t.points());
+    }
+    for (var p : all) {
       if (!p.position().world().equals(n.spawn().world()))
         errors.add("validation.world-transition");
+      if (!p.pose().isEmpty() && !NpcPoses.valid(p.pose())) errors.add("validation.pose");
       check(p.condition(), errors, 0);
       actions(p.actions(), errors);
     }
