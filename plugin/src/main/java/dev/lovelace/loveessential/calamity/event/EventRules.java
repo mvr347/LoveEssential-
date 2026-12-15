@@ -42,13 +42,13 @@ public final class EventRules {
   public static final int WAVE_MIN = 3, WAVE_MAX = 20;
   public static final int MOB_CAP_MIN = 6, MOB_CAP_MAX = 32;
   public static final int RAID_MIN = 8, RAID_MAX = 24;
-  public static final int RIFT_LENGTH_MIN = 5, RIFT_LENGTH_MAX = 32;
+  public static final int RIFT_LENGTH_MIN = 5, RIFT_LENGTH_MAX = 44;
   public static final int COOL_SECONDS_MIN = 8, COOL_SECONDS_MAX = 30;
   public static final int RIFT_DEPTH_MIN = 3, RIFT_DEPTH_MAX = 12;
   public static final int GUARDS_MIN = 1, GUARDS_MAX = 4;
   public static final int CORE_HITS_MIN = 3, CORE_HITS_MAX = 16;
   public static final int SCORCH_MAX = 14;
-  public static final int MEGA_LENGTH_MAX = 64, MEGA_DEPTH_MAX = 16;
+  public static final int MEGA_LENGTH_MAX = 88, MEGA_DEPTH_MAX = 16;
   public static final int MEGA_BODY_MIN = 6, MEGA_BODY_MAX = 12;
   public static final int WARDENS_MIN = 1, WARDENS_MAX = 3;
   public static final int ANNOUNCE_DELAY_MIN = 60, ANNOUNCE_DELAY_MAX = 120;
@@ -313,6 +313,16 @@ public final class EventRules {
           "SNOW_BLOCK", "MUD", "CLAY", "TUFF", "SANDSTONE", "RED_SANDSTONE", "TERRACOTTA" -> true;
       default -> false;
     };
+  }
+
+  /**
+   * 2026-12-15: half width of the strip a mega rift digs when it grows. It is {@code base} at the root and fades to 1 at the tip, with a
+   * block of noise, so the new part is a tapering crack and not a rectangle.
+   */
+  public static int growthHalfWidth(int step, int length, int base, RandomGenerator random) {
+    double fade = 1 - Math.clamp(step / (double) (length + 1), 0, 1);
+    int half = (int) Math.round(1 + (base - 1) * fade) + random.nextInt(3) - 1;
+    return Math.clamp(half, 1, Math.max(1, base));
   }
 
   // ---------------------------------------------------------------- mega events and the ritual

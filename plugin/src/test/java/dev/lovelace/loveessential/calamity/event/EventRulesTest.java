@@ -285,4 +285,21 @@ class EventRulesTest {
     assertEquals(EventRules.MEGA_BODY_MIN, EventRules.megaBody(1));
     assertEquals(EventRules.MEGA_BODY_MAX, EventRules.megaBody(99));
   }
+
+  @Test void growthStripTapersFromTheRootToTheTip() {
+    var random = new java.util.Random(7);
+    for (int trial = 0; trial < 200; trial++) {
+      for (int step = 1; step <= 12; step++) {
+        int half = EventRules.growthHalfWidth(step, 12, 3, random);
+        assertTrue(half >= 1 && half <= 3, "half width stays within 1.." + 3);
+      }
+      assertTrue(EventRules.growthHalfWidth(12, 12, 3, random) <= 2, "the tip is narrow");
+    }
+    assertEquals(1, EventRules.growthHalfWidth(5, 5, 1, random), "a base of one never widens");
+  }
+
+  @Test void riftsMayBeLongerThanBefore() {
+    assertTrue(EventRules.RIFT_LENGTH_MAX >= 34);
+    assertTrue(EventRules.MEGA_LENGTH_MAX >= 72);
+  }
 }

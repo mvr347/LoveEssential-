@@ -777,7 +777,7 @@ public final class ModuleConfigs {
    */
   static void migrateCalamityScale(YamlConfiguration module) {
     int version = module.getInt("events.scale-version", 0);
-    if (version >= 5) return;
+    if (version >= 6) return;
     if (version < 3) {
       Object[][] moves = {
         {"events.meteor.crater-radius", 4, 8},
@@ -806,8 +806,15 @@ public final class ModuleConfigs {
         {"events.global-mob-cap", 40, 56},
       });
     // 2026-12-14: the raid now arrives "in a couple of seconds" (owner): the old default of 90 s becomes 5 s.
-    move(module, new Object[][] {{"events.meteor.raid-delay-seconds", 90, 5}});
-    if (module.isConfigurationSection("events")) module.set("events.scale-version", 5);
+    if (version < 5) move(module, new Object[][] {{"events.meteor.raid-delay-seconds", 90, 5}});
+    // 2026-12-15: rifts are a little longer (owner); only the values of version 5 are replaced, owner edits stay.
+    move(module, new Object[][] {
+      {"events.rift.length-min", 18, 24},
+      {"events.rift.length-max", 26, 34},
+      {"events.mega.rift.length-min", 40, 54},
+      {"events.mega.rift.length-max", 56, 72},
+    });
+    if (module.isConfigurationSection("events")) module.set("events.scale-version", 6);
   }
 
   private static void move(YamlConfiguration module, Object[][] moves) {
