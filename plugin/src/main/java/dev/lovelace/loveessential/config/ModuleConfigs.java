@@ -814,6 +814,9 @@ public final class ModuleConfigs {
       {"events.mega.rift.length-min", 40, 54},
       {"events.mega.rift.length-max", 56, 72},
     });
+    // The cooling share is counted against the exposed shell now (the buried half cannot get wet): 0.15 of the whole body becomes 0.3.
+    if (version < 6 && module.contains("events.meteor.cool-wet-fraction") && module.getDouble("events.meteor.cool-wet-fraction") == 0.15)
+      module.set("events.meteor.cool-wet-fraction", 0.3);
     if (module.isConfigurationSection("events")) module.set("events.scale-version", 6);
   }
 

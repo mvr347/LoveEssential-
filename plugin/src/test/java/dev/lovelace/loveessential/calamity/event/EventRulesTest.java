@@ -302,4 +302,26 @@ class EventRulesTest {
     assertTrue(EventRules.RIFT_LENGTH_MAX >= 34);
     assertTrue(EventRules.MEGA_LENGTH_MAX >= 72);
   }
+
+  @Test void onlyTheExposedShellCountsForCooling() {
+    for (int radius : new int[] {5, 10}) {
+      // A ball whose centre is 45% of its radius below the ground: the buried half has nothing open beside it.
+      int centreY = -(int) Math.round(radius * 0.45);
+      var body = new java.util.ArrayList<int[]>();
+      var inside = new java.util.HashSet<Long>();
+      for (int x = -radius; x <= radius; x++)
+        for (int y = -radius; y <= radius; y++)
+          for (int z = -radius; z <= radius; z++)
+            if (Math.sqrt(x * x + y * y + z * z) <= radius + 0.2) {
+              body.add(new int[] {x, centreY + y, z});
+              inside.add(EventRules.blockKey(x, centreY + y, z));
+            }
+      var shell = EventRules.shell(body, inside, at -> at[1] >= 0);
+      assertTrue(shell.size() > 0 && shell.size() < body.size() / 3, "the shell is a small part of the ball");
+      assertTrue(shell.stream().allMatch(b -> b[1] >= -1), "nothing deep in the ground is in the shell");
+      // The old rule (15% of the whole body) could not be met by the big ball even with its whole shell wet.
+      if (radius == 10) assertFalse(EventRules.wetEnough(shell.size(), body.size() + 1, 0.15));
+      assertTrue(EventRules.wetEnough((int) Math.ceil(shell.size() * 0.31), shell.size() + 1, 0.3), "30% of the shell cools it");
+    }
+  }
 }

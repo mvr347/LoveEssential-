@@ -263,6 +263,29 @@ public final class EventRules {
   }
 
   /**
+   * 2026-12-15: the blocks of a meteorite body that can touch water: those with a neighbour that is not part of the body and is open
+   * ({@code open} says whether a position holds air or water). The buried half and the interior are never in it, so the cooling share is
+   * counted against what the water can reach.
+   */
+  public static java.util.List<int[]> shell(java.util.List<int[]> body, java.util.Set<Long> inside, java.util.function.Predicate<int[]> open) {
+    var out = new java.util.ArrayList<int[]>();
+    int[][] sides = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (int[] b : body)
+      for (int[] d : sides) {
+        int[] at = {b[0] + d[0], b[1] + d[1], b[2] + d[2]};
+        if (!inside.contains(blockKey(at[0], at[1], at[2])) && open.test(at)) {
+          out.add(b);
+          break;
+        }
+      }
+    return out;
+  }
+
+  public static long blockKey(int x, int y, int z) {
+    return ((long) x & 0x3FFFFFFL) << 38 | ((long) z & 0x3FFFFFFL) << 12 | ((long) y & 0xFFFL);
+  }
+
+  /**
    * Hits the core takes before it splits: only counted when {@code cooldownMillis} passed since the
    * last counted one, so instant-break tools cannot empty it in a tick. Returns the new hit count.
    */

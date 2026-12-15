@@ -111,6 +111,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     int coreX, coreY, coreZ;
     /** The visible body of the meteorite (a ball of hot blocks); the core is its highest block. */
     final List<int[]> body = new ArrayList<>();
+    /** Blocks of the body with open air or water beside them: only these can ever be wet. Recomputed after a mega phase carves the body. */
+    List<int[]> shell;
     boolean impacted, lootGiven, raidPlanned, raidStarted, raidDone;
     long raidAt, raidEndAge;
     int raidRemaining;
@@ -760,8 +762,6 @@ public final class WorldEvents implements Listener, AutoCloseable {
    * ledger, so the walls come back with the rift.
    */
   private void blackenWalls(World w, Rift r, List<int[]> cells) {
-    var palette = scorchPalette();
-    if (palette.isEmpty()) return;
     var dug = new HashSet<Long>();
     for (int[] c : r.cells) dug.add(((long) c[0] << 32) ^ (c[2] & 0xffffffffL));
     for (int[] c : cells)
@@ -770,9 +770,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
         if (dug.contains(((long) x << 32) ^ (z & 0xffffffffL)) || !w.isChunkLoaded(x >> 4, z >> 4)) continue;
         for (int y = c[1] - 1; y <= c[3]; y++) {
           var b = w.getBlockAt(x, y, z);
-          if (b.getType().isAir() || !removable(b) || !EventRules.scorchable(b.getType().name())) continue;
-          if (random.nextInt(3) == 0) continue;
-          r.ledger.plan(b, palette.get(random.nextInt(palette.size())));
+          // The walls are made of the same material as the floor, every natural solid block of them (ores included).
+          if (!b.getType().isSolid() || !removable(b) || Tag.LOGS.isTagged(b.getType()) || Tag.LEAVES.isTagged(b.getType())) continue;
+          r.ledger.plan(b, r.floorData);
         }
       }
   }
@@ -1043,6 +1043,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private void refreshMarker(Ev ev, Location block, org.bukkit.block.data.BlockData data, Color glow) {
     var known = ev.markerId == null ? null : Bukkit.getEntity(ev.markerId);
     if (known instanceof BlockDisplay display && display.isValid()) {
+      // The block under the marker changes (magma cools to obsidian): the copy must change with it.
+      display.setBlock(data);
       display.setGlowColorOverride(glow);
       return;
     }
@@ -1081,8 +1083,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   /** The speaker is the meteorologist: no "Сервер »" prefix; one line per recipient. */
   private void narrate(Ev ev, Player to, String key, Map<String, String> vars) {
-    if (ev.mega) to.sendMessage(lang.render(key, vars));
+    if (ev.mega) to.sendMessage(lang.render(megaKey(key), vars));
     else lang.send(to, key, vars);
+  }
+
+  /** A shared line has its own mega variant that opens with the speaker ({@code rift-sealed} -> {@code mega-rift-sealed}). */
+  private static String megaKey(String key) {
+    return key.startsWith("calamity.mega-") ? key : "calamity.mega-" + key.substring("calamity.".length());
   }
 
   /** A mega event is announced to the whole server by the herald, in the meteorologist's words. */
@@ -1235,7 +1242,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         long step = m.age - m.wetCheckAge;
         m.wetCheckAge = m.age;
         int wet = wetBlocks(m);
-        m.cool.advance(Math.min(step, 5000), EventRules.wetEnough(wet, m.body.size() + 1, cfg().d("meteor.cool-wet-fraction", 0.15)));
+        m.cool.advance(Math.min(step, 5000), EventRules.wetEnough(wet, shellOf(m).size() + 1, cfg().d("meteor.cool-wet-fraction", 0.3)));
         coolBar(m, wet);
         if (m.cool.done()) extinguish(m);
       }
@@ -1287,7 +1294,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
             var at = target.clone().add(sx * (1 - t), 70 * (1 - t), sz * (1 - t));
             // 2026-12-15 (owner): more particles the closer it gets, spread over the size of the ball, with a smoky tail behind it.
             double size = Math.max(1.0, m.bodyR * (0.35 + 0.65 * t));
-            int dense = (int) Math.round((m.mega ? 2.2 : 1.4) * (12 + 110 * t * t));
+            int dense = Math.min(110, (int) Math.round((m.mega ? 2.2 : 1.4) * (12 + 110 * t * t)));
             volume(at, Particle.FLAME, dense, size * 0.6, size * 0.6, size * 0.6, 0.03);
             volume(at, Particle.LARGE_SMOKE, dense / 2, size * 0.7, size * 0.7, size * 0.7, 0.02);
             volume(at, Particle.LAVA, 2 + (int) (6 * t), size * 0.5, size * 0.5, size * 0.5, 0);
@@ -1334,10 +1341,26 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return false;
   }
 
-  /** How many blocks of the meteorite (core included) touch water. */
+  /**
+   * 2026-12-15: half of the ball is buried now, and the cooling share counted the WHOLE body (interior and buried half included), which no
+   * amount of water could ever touch. The share is of the exposed shell: body blocks with air or water beside them.
+   */
+  private List<int[]> shellOf(Meteor m) {
+    if (m.shell == null) {
+      var inside = new HashSet<Long>();
+      for (int[] b : m.body) inside.add(EventRules.blockKey(b[0], b[1], b[2]));
+      m.shell = EventRules.shell(m.body, inside, at -> {
+        var type = m.world.getBlockAt(at[0], at[1], at[2]).getType();
+        return type.isAir() || type == Material.WATER;
+      });
+    }
+    return m.shell;
+  }
+
+  /** How many exposed blocks of the meteorite (core included) touch water. */
   private int wetBlocks(Meteor m) {
     int n = wet(m.world.getBlockAt(m.coreX, m.coreY, m.coreZ)) ? 1 : 0;
-    for (int[] b : m.body) if (wet(m.world.getBlockAt(b[0], b[1], b[2]))) n++;
+    for (int[] b : shellOf(m)) if (wet(m.world.getBlockAt(b[0], b[1], b[2]))) n++;
     return n;
   }
 
@@ -1704,6 +1727,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       m.ledger.plan(m.world.getBlockAt(b[0], b[1], b[2]), Material.AIR.createBlockData());
       m.body.remove(b);
     }
+    m.shell = null;
     commitStaged(m, (a, c) -> Integer.compare(c[1], a[1]), 3, 4,
         (i, steps) -> {
           particles(m.center().add(0, m.rim * 0.5, 0), Particle.EXPLOSION, 6, m.rim * 0.5, 0);
@@ -2233,7 +2257,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     sound(b.getLocation(), Sound.BLOCK_ANVIL_LAND, 1f, 0.5f);
     particles(b.getLocation().add(0.5, 1, 0.5), Particle.FLAME, 10, 0.3, 0.05);
     if (r.guardsDead < r.guardsTotal || guardsAlive(r) > 0) {
-      if (!quiet(p)) lang.send(p, "calamity.rift-guards", Map.of("n", Integer.toString(Math.max(1, r.guardsTotal - r.guardsDead))));
+      if (!quiet(p)) narrate(r, p, "calamity.rift-guards", Map.of("n", Integer.toString(Math.max(1, r.guardsTotal - r.guardsDead))));
       return;
     }
     int hits = EventRules.coreHit(r.coreHits, r.age, r.lastHitAge, cfg().i("rift.core-hit-cooldown-ms", 500));
@@ -3051,7 +3075,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     sound(at, Sound.ENTITY_WITHER_SPAWN, 2f, 0.6f);
     r(ev);
     for (Player each : near(p.getWorld(), altar.getX(), altar.getZ(), e.d("announce-radius", 150)))
-      lang.send(each, "calamity.ritual-done", Map.of("name", p.getName()));
+      each.sendMessage(lang.render("calamity.ritual-done", Map.of("name", p.getName())));
   }
 
   /** Marks the event of a ritual as joined by everyone at the altar, so they share the reward. */
