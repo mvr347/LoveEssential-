@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import net.kyori.adventure.text.Component;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
@@ -73,6 +74,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     /** The plan has been written to the store; nothing is placed before that. */
     boolean armed;
     boolean found;
+    /** Floating name tag and the glowing core marker (display entities, never saved with the world). */
+    UUID labelId, markerId;
     long announceAt = -1;
     boolean announced;
     /** Chunks of the footprint, computed once from the ledger. */
@@ -108,12 +111,16 @@ public final class WorldEvents implements Listener, AutoCloseable {
     int coreX, coreY, coreZ;
     /** The visible body of the meteorite (a ball of hot blocks); the core is its highest block. */
     final List<int[]> body = new ArrayList<>();
+    /** Blocks of the body with open air or water beside them: only these can ever be wet. Recomputed after a mega phase carves the body. */
+    List<int[]> shell;
     boolean impacted, lootGiven, raidPlanned, raidStarted, raidDone;
     long raidAt, raidEndAge;
     int raidRemaining;
     int fires;
     int rim;
     int megaPhase, megaPhases;
+    /** Radius of the meteorite ball: how big the falling fireball is drawn. */
+    int bodyR = 5;
     long nextPhaseAge;
     UUID witherId;
     boolean witherDead;
@@ -194,7 +201,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private final List<Snap> orphans = new ArrayList<>();
   private LongSupplier clock = System::currentTimeMillis;
   private LoveEssentialService.Registration interaction;
-  private BukkitTask task;
+  private BukkitTask task, fxTask;
   private boolean closed;
   private boolean loaded;
   private boolean swept;
@@ -294,6 +301,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     // NPCs bound while the role was still called "astrologer" are retagged once the NPC service has loaded.
     Bukkit.getScheduler().runTaskLater(plugin, this::retagMeteorologists, 100L);
     task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 40, cfg().checkTicks);
+    // 2026-12-15: the check above runs every 1.5 s, so particles tied to it looked sparse (owner); the effects get their own fast timer.
+    fxTask = Bukkit.getScheduler().runTaskTimer(plugin, this::fx, 60, 4);
   }
 
   /** After a crash or restart nothing resumes: every recorded original goes back and the record is cleared. */
@@ -318,6 +327,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
   public void close() {
     closed = true;
     if (task != null) task.cancel();
+    if (fxTask != null) fxTask.cancel();
     if (interaction != null) interaction.close();
     if (games != null) games.close();
     for (var ev : all()) finish(ev, false);
@@ -637,7 +647,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (skipped > total * 0.2) return null;
     // 2026-12-13: the meteorite itself is a ball about 10 blocks across, half buried in the crater; its top block is the core.
     int br = mega ? EventRules.megaBody(e.i("mega.meteor.body-radius", 10)) : Math.clamp(e.i("meteor.body-radius", 5), 2, 8);
-    int bcy = topC - maxDepth + br - 1;
+    // 2026-12-15 (owner): the ball sat on top of the crater. Its centre now lies below the surface, so about half of it is buried.
+    int bcy = topC - (int) Math.round(br * 0.45);
+    m.bodyR = br;
     var hotBody = Material.matchMaterial(e.s("meteor.hot-material", "MAGMA_BLOCK"));
     var shellData = (hotBody != null && hotBody.isBlock() ? hotBody : Material.MAGMA_BLOCK).createBlockData();
     var rock = Material.BLACKSTONE.createBlockData();
@@ -678,8 +690,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private Rift planRift(World w, int x0, int z0, Flavour flavour, boolean now, boolean mega) {
     var e = cfg();
     int lengthMax = mega ? EventRules.MEGA_LENGTH_MAX : EventRules.RIFT_LENGTH_MAX;
-    int lo = Math.clamp(mega ? e.i("mega.rift.length-min", 40) : e.i("rift.length-min", 18), EventRules.RIFT_LENGTH_MIN, lengthMax);
-    int hi = Math.clamp(mega ? e.i("mega.rift.length-max", 56) : e.i("rift.length-max", 26), lo, lengthMax);
+    int lo = Math.clamp(mega ? e.i("mega.rift.length-min", 54) : e.i("rift.length-min", 24), EventRules.RIFT_LENGTH_MIN, lengthMax);
+    int hi = Math.clamp(mega ? e.i("mega.rift.length-max", 72) : e.i("rift.length-max", 34), lo, lengthMax);
     int length = lo + random.nextInt(hi - lo + 1);
     boolean axisX = random.nextBoolean();
     int scorch = EventRules.scorchRadius(mega ? e.i("mega.rift.scorch-radius", 14) : e.i("rift.scorch-radius", 6));
@@ -714,17 +726,21 @@ public final class WorldEvents implements Listener, AutoCloseable {
       }
     }
     if (r.cells.size() < Math.max(10, wanted * 0.6)) return null;
-    // 2026-12-14: one core at the bottom of a deep pit in the middle third of the gash. It is guarded; the rift closes when it splits.
-    int from = r.cells.size() / 3, to = Math.max(from + 1, r.cells.size() * 2 / 3);
-    int[] deepest = r.cells.get(from);
-    for (int c = from; c < to; c++) if (r.cells.get(c)[3] - r.cells.get(c)[1] > deepest[3] - deepest[1]) deepest = r.cells.get(c);
-    var coreMaterial = Material.matchMaterial(e.s("rift.heart-material", "MAGMA_BLOCK"));
-    var coreBlock = w.getBlockAt(deepest[0], deepest[1] - 1, deepest[2]);
-    r.ledger.plan(coreBlock, (coreMaterial != null && coreMaterial.isBlock() ? coreMaterial : Material.MAGMA_BLOCK).createBlockData());
-    r.core = new int[] {coreBlock.getX(), coreBlock.getY(), coreBlock.getZ()};
-    r.coreMax = EventRules.coreHits(mega ? e.i("mega.rift.core-hits", 14) : e.i("rift.core-hits", 8));
-    r.guardsTotal = EventRules.guards(mega ? e.i("mega.rift.guards", 4) : e.i("rift.guards", 3));
-    r.maxGrowths = mega ? Math.clamp(e.i("mega.rift.growths", 8), 1, 20) : 0;
+    // 2026-12-15 (owner): an ordinary rift has neither guards nor a core and closes by itself when its time is up;
+    // only a mega rift is closed by fighting: the guards first, then the core at the bottom of a deep pit in the middle third.
+    if (mega) {
+      int from = r.cells.size() / 3, to = Math.max(from + 1, r.cells.size() * 2 / 3);
+      int[] deepest = r.cells.get(from);
+      for (int c = from; c < to; c++) if (r.cells.get(c)[3] - r.cells.get(c)[1] > deepest[3] - deepest[1]) deepest = r.cells.get(c);
+      var coreMaterial = Material.matchMaterial(e.s("rift.heart-material", "MAGMA_BLOCK"));
+      var coreBlock = w.getBlockAt(deepest[0], deepest[1] - 1, deepest[2]);
+      r.ledger.plan(coreBlock, (coreMaterial != null && coreMaterial.isBlock() ? coreMaterial : Material.MAGMA_BLOCK).createBlockData());
+      r.core = new int[] {coreBlock.getX(), coreBlock.getY(), coreBlock.getZ()};
+      r.coreMax = EventRules.coreHits(e.i("mega.rift.core-hits", 14));
+      r.guardsTotal = EventRules.guards(e.i("mega.rift.guards", 4));
+      r.maxGrowths = Math.clamp(e.i("mega.rift.growths", 8), 1, 20);
+    }
+    blackenWalls(w, r, r.cells);
     scorchGround(w, r, scorch, r.cells);
     // The hologram, the groans and waves use the middle of the cells, not the first column tried.
     var mid = r.cells.get(r.cells.size() / 2);
@@ -741,17 +757,43 @@ public final class WorldEvents implements Listener, AutoCloseable {
   }
 
   /**
+   * 2026-12-15 (owner): the floor was black but the walls of the pit stayed as they were. Every solid block beside a dug column, from the
+   * floor up to the surface, turns into the scorch palette (two thirds of them, so it looks burnt and not painted). Planned in the
+   * ledger, so the walls come back with the rift.
+   */
+  private void blackenWalls(World w, Rift r, List<int[]> cells) {
+    var dug = new HashSet<Long>();
+    for (int[] c : r.cells) dug.add(((long) c[0] << 32) ^ (c[2] & 0xffffffffL));
+    for (int[] c : cells)
+      for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+        int x = c[0] + d[0], z = c[2] + d[1];
+        if (dug.contains(((long) x << 32) ^ (z & 0xffffffffL)) || !w.isChunkLoaded(x >> 4, z >> 4)) continue;
+        for (int y = c[1] - 1; y <= c[3]; y++) {
+          var b = w.getBlockAt(x, y, z);
+          // The walls are made of the same material as the floor, every natural solid block of them (ores included).
+          if (!b.getType().isSolid() || !removable(b) || Tag.LOGS.isTagged(b.getType()) || Tag.LEAVES.isTagged(b.getType())) continue;
+          r.ledger.plan(b, r.floorData);
+        }
+      }
+  }
+
+  private List<org.bukkit.block.data.BlockData> scorchPalette() {
+    var palette = new ArrayList<org.bukkit.block.data.BlockData>();
+    for (String name : cfg().list("rift.scorch-palette", List.of("BLACKSTONE", "BLACKSTONE", "COBBLED_DEEPSLATE"))) {
+      var m = Material.matchMaterial(name);
+      if (m != null && m.isBlock()) palette.add(m.createBlockData());
+    }
+    return palette;
+  }
+
+  /**
    * 2026-12-14: the land around the gash goes black everywhere, not just on its floor (owner): ground within
    * {@code radius} of any cell turns into the scorch palette, thinning out with distance. Planned in the same
    * ledger, so it comes back with the rift.
    */
   private void scorchGround(World w, Rift r, int radius, List<int[]> from) {
     if (radius <= 0) return;
-    var palette = new ArrayList<org.bukkit.block.data.BlockData>();
-    for (String name : cfg().list("rift.scorch-palette", List.of("BLACKSTONE", "BLACKSTONE", "COBBLED_DEEPSLATE"))) {
-      var m = Material.matchMaterial(name);
-      if (m != null && m.isBlock()) palette.add(m.createBlockData());
-    }
+    var palette = scorchPalette();
     if (palette.isEmpty()) return;
     var cellColumns = new HashSet<Long>();
     for (int[] c : r.cells) cellColumns.add(((long) c[0] << 32) ^ (c[2] & 0xffffffffL));
@@ -821,6 +863,238 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private org.bukkit.block.data.BlockData floorData(EventSettings e) {
     var m = Material.matchMaterial(e.s("rift.floor-material", "BLACKSTONE"));
     return (m != null && m.isBlock() ? m : Material.BLACKSTONE).createBlockData();
+  }
+
+  // ---------------------------------------------------------------- volume effects, name tags and core markers (2026-12-15)
+
+  private static final String LABEL_TAG = "loveessential_calamity_label";
+  private int fxTick;
+
+  /** Particles spread over a box ({@code sx/sy/sz} apart), so a plume can be tall and a cloud wide. */
+  private void volume(Location at, Particle type, int count, double sx, double sy, double sz, double speed) {
+    for (Player p : near(at.getWorld(), at.getX(), at.getZ(), cfg().fxRadius)) p.spawnParticle(type, at, count, sx, sy, sz, speed);
+  }
+
+  /** Fast effects timer (every 4 ticks): plumes, embers, core beams, name tags and the darkness of a pit; only where players are. */
+  private void fx() {
+    if (closed || !plugin.ready() || !loaded || !plugin.module("calamities") || !cfg().enabled) return;
+    fxTick++;
+    try {
+      for (var ev : all()) {
+        if (!all().contains(ev) || !ev.armed) continue;
+        if (near(ev.world, ev.x, ev.z, cfg().fxRadius + 24).isEmpty() || !siteLoaded(ev)) continue;
+        if (ev instanceof Meteor m) meteorFx(m);
+        else if (ev instanceof Rift r) riftFx(r);
+      }
+    } catch (RuntimeException e) {
+      plugin.getLogger().warning("calamity events: effects failed: " + e);
+    }
+  }
+
+  private void meteorFx(Meteor m) {
+    if (!m.impacted || m.stage == MeteorStage.INCOMING || m.stage == MeteorStage.FALLING) return;
+    var centre = new Location(m.world, m.coreX + 0.5, m.coreY - m.bodyR + 0.5, m.coreZ + 0.5);
+    var core = new Location(m.world, m.coreX + 0.5, m.coreY + 0.5, m.coreZ + 0.5);
+    boolean hot = m.stage == MeteorStage.HOT && m.cooledAge < 0;
+    if (hot) {
+      double k = (m.mega ? 1.7 : 1.0) * (1 + 0.35 * m.megaPhase);
+      int plumes = (int) Math.round(3 * k);
+      for (int i = 0; i < plumes; i++) {
+        // A point on the upper half of the ball's surface: smoke climbs from the whole body, not from one block.
+        double angle = random.nextDouble() * Math.PI * 2, lift = random.nextDouble() * Math.PI * 0.5;
+        double reach = m.bodyR + 0.6;
+        var at = centre.clone().add(Math.cos(lift) * Math.cos(angle) * reach, Math.sin(lift) * reach, Math.cos(lift) * Math.sin(angle) * reach);
+        volume(at, Particle.CAMPFIRE_COSY_SMOKE, 2, 0.35, 0.15, 0.35, 0.04);
+        if (random.nextInt(2) == 0) volume(at, Particle.LARGE_SMOKE, 2, 0.4, 0.2, 0.4, 0.02);
+        if (random.nextInt(3) == 0) volume(at, Particle.FLAME, 3, 0.3, 0.3, 0.3, 0.03);
+        if (random.nextInt(4) == 0) volume(at, Particle.FALLING_LAVA, 2, 0.5, 0.2, 0.5, 0);
+      }
+      volume(core.clone().add(0, 1.5, 0), Particle.SMOKE, 6, 0.5, 1.5, 0.5, 0.02);
+    }
+    // A beam over the core, so it can be found from afar; gone once its loot has been taken.
+    if (m.cooledAge < 0 || !m.lootGiven)
+      for (int h = 2; h <= 12; h += 2) volume(core.clone().add(0, h, 0), hot ? Particle.FLAME : Particle.END_ROD, 1, 0.12, 0.2, 0.12, 0.01);
+    if (fxTick % 5 == 0) {
+      var coreBlock = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
+      if (coreBlock.getType().isAir()) removeMarker(m);
+      else refreshMarker(m, coreBlock.getLocation(), coreBlock.getBlockData(), m.cooledAge >= 0 ? Color.LIME : Color.ORANGE);
+      refreshLabel(m, new Location(m.world, m.coreX + 0.5, m.coreY + 3.2, m.coreZ + 0.5), meteorLabel(m));
+    }
+  }
+
+  private void riftFx(Rift r) {
+    if (r.cells.isEmpty() || r.stage == RiftStage.INCOMING) return;
+    boolean active = r.stage == RiftStage.OPEN || r.stage == RiftStage.CLOSING;
+    if (active) {
+      int n = Math.min(r.cells.size(), r.mega ? 10 : 6);
+      for (int i = 0; i < n; i++) {
+        var cell = r.cells.get(random.nextInt(r.cells.size()));
+        var top = new Location(r.world, cell[0] + 0.5, cell[3] + 1, cell[2] + 0.5);
+        volume(top, Particle.CAMPFIRE_COSY_SMOKE, 2, 0.6, 0.25, 0.6, 0.05);
+        // Embers inside the pit, at a random depth: the gash glows from within.
+        double depth = cell[1] + random.nextDouble() * Math.max(1, cell[3] - cell[1]);
+        var inside = new Location(r.world, cell[0] + 0.5, depth, cell[2] + 0.5);
+        volume(inside, Particle.FLAME, 2, 0.3, 0.5, 0.3, 0.02);
+        if (random.nextInt(2) == 0) volume(inside, Particle.SOUL_FIRE_FLAME, 2, 0.3, 0.6, 0.3, 0.05);
+        if (random.nextInt(3) == 0) volume(top, Particle.ASH, 14, 1.4, 1.6, 1.4, 0);
+        if (random.nextInt(4) == 0) volume(top, Particle.FALLING_LAVA, 2, 0.6, 0.2, 0.6, 0);
+        if (r.mega && random.nextInt(3) == 0) volume(top, Particle.LARGE_SMOKE, 3, 0.8, 0.5, 0.8, 0.03);
+      }
+      if (r.core != null && r.guardsDead >= r.guardsTotal && r.sealedAge < 0) {
+        var core = new Location(r.world, r.core[0] + 0.5, r.core[1] + 0.5, r.core[2] + 0.5);
+        int top = r.cells.get(0)[3];
+        for (double y = core.getY() + 1; y <= top + 8; y += 2) volume(new Location(r.world, core.getX(), y, core.getZ()), Particle.END_ROD, 1, 0.1, 0.2, 0.1, 0.01);
+      }
+      int darkness = cfg().i("rift.darkness-ticks", 100);
+      if (darkness > 0 && fxTick % 10 == 0)
+        for (Player p : near(r.world, r.x, r.z, Math.max(20, r.cells.size() / 2.0 + 10)))
+          if (insidePit(r, p)) p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, darkness, 0, true, false, false));
+    }
+    if (fxTick % 5 == 0) {
+      if (r.core != null && active) {
+        var coreBlock = r.world.getBlockAt(r.core[0], r.core[1], r.core[2]);
+        refreshMarker(r, coreBlock.getLocation(), coreBlock.getBlockData(), r.guardsDead >= r.guardsTotal ? Color.LIME : Color.PURPLE);
+      } else {
+        removeMarker(r);
+      }
+      var mid = r.cells.get(r.cells.size() / 2);
+      refreshLabel(r, new Location(r.world, mid[0] + 0.5, mid[3] + 3.2, mid[2] + 0.5), riftLabel(r));
+    }
+  }
+
+  /** Whether the player stands in the gash itself (below its lip, within a block of a dug column). */
+  private static boolean insidePit(Rift r, Player p) {
+    var at = p.getLocation();
+    int bx = at.getBlockX(), by = at.getBlockY(), bz = at.getBlockZ();
+    for (int[] c : r.cells) if (Math.abs(c[0] - bx) <= 1 && Math.abs(c[2] - bz) <= 1 && by < c[3] && by >= c[1] - 1) return true;
+    return false;
+  }
+
+  private static String mmss(long millis) {
+    long seconds = Math.max(0, millis / 1000);
+    return String.format("%d:%02d", seconds / 60, seconds % 60);
+  }
+
+  private Component joinLines(List<Component> lines) {
+    Component out = Component.empty();
+    for (int i = 0; i < lines.size(); i++) out = i == 0 ? out.append(lines.get(i)) : out.append(Component.newline()).append(lines.get(i));
+    return out;
+  }
+
+  private Component meteorLabel(Meteor m) {
+    var lines = new ArrayList<Component>();
+    lines.add(lang.render(m.mega ? "calamity.label-meteor-mega" : "calamity.label-meteor"));
+    lines.add(lang.render("calamity.label-meteor-" + m.stage.name().toLowerCase(Locale.ROOT)));
+    if (m.mega && !m.witherDead && m.cooledAge < 0) {
+      if (m.megaPhase < m.megaPhases)
+        lines.add(lang.render("calamity.label-phase", Map.of("phase", Integer.toString(m.megaPhase), "phases", Integer.toString(m.megaPhases))));
+      else lines.add(lang.render("calamity.label-wither"));
+    }
+    if (m.stage == MeteorStage.HOT && m.cooledAge < 0 && (!m.mega || m.witherDead))
+      lines.add(lang.render("calamity.label-cool", Map.of("percent", Integer.toString((int) Math.round(m.cool.fraction() * 100)))));
+    long end = m.cooledAge >= 0 && m.endAge >= 0 ? m.endAge : m.lifetimeMs;
+    lines.add(lang.render("calamity.label-expires", Map.of("time", mmss(end - m.age))));
+    return joinLines(lines);
+  }
+
+  private Component riftLabel(Rift r) {
+    var lines = new ArrayList<Component>();
+    lines.add(lang.render(r.mega ? "calamity.label-rift-mega" : "calamity.label-rift"));
+    lines.add(lang.render("calamity.label-rift-" + r.stage.name().toLowerCase(Locale.ROOT)));
+    if (r.mega && r.sealedAge < 0) {
+      if (r.guardsTotal > 0 && r.guardsDead < r.guardsTotal)
+        lines.add(lang.render("calamity.label-guards", Map.of("alive", Integer.toString(Math.max(0, r.guardsTotal - r.guardsDead)), "total", Integer.toString(r.guardsTotal))));
+      else lines.add(lang.render("calamity.label-core", Map.of("hits", Integer.toString(r.coreHits), "max", Integer.toString(r.coreMax))));
+      if (r.maxGrowths > 0) lines.add(lang.render("calamity.label-growth", Map.of("n", Integer.toString(r.growths), "max", Integer.toString(r.maxGrowths))));
+    }
+    if (r.stage == RiftStage.OPEN || r.stage == RiftStage.CLOSING) {
+      long left = r.warnMs + r.lifetimeMs + r.closingMs - r.age;
+      lines.add(lang.render(r.mega ? "calamity.label-expires" : "calamity.label-closes", Map.of("time", mmss(left))));
+    }
+    return joinLines(lines);
+  }
+
+  /** Creates the floating tag of an event on first use and rewrites its text afterwards; never loads a chunk. */
+  private void refreshLabel(Ev ev, Location at, Component text) {
+    var known = ev.labelId == null ? null : Bukkit.getEntity(ev.labelId);
+    if (known instanceof TextDisplay display && display.isValid()) {
+      display.text(text);
+      return;
+    }
+    if (!ev.world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return;
+    var display =
+        ev.world.spawn(at, TextDisplay.class, d -> {
+          d.setPersistent(false);
+          d.setBillboard(Display.Billboard.CENTER);
+          d.setViewRange(1.6f);
+          d.setShadowed(true);
+          d.setBackgroundColor(Color.fromARGB(120, 0, 0, 0));
+          d.setLineWidth(220);
+          d.setTransformation(new org.bukkit.util.Transformation(
+              new org.joml.Vector3f(), new org.joml.AxisAngle4f(), new org.joml.Vector3f(1.4f, 1.4f, 1.4f), new org.joml.AxisAngle4f()));
+          d.text(text);
+          d.addScoreboardTag(LABEL_TAG);
+          d.getPersistentDataContainer().set(tagKey, PersistentDataType.STRING, ev.id);
+        });
+    ev.labelId = display.getUniqueId();
+  }
+
+  /** The glowing core: a block display exactly over the core block with an outline that shines through the rock. */
+  private void refreshMarker(Ev ev, Location block, org.bukkit.block.data.BlockData data, Color glow) {
+    var known = ev.markerId == null ? null : Bukkit.getEntity(ev.markerId);
+    if (known instanceof BlockDisplay display && display.isValid()) {
+      // The block under the marker changes (magma cools to obsidian): the copy must change with it.
+      display.setBlock(data);
+      display.setGlowColorOverride(glow);
+      return;
+    }
+    if (!ev.world.isChunkLoaded(block.getBlockX() >> 4, block.getBlockZ() >> 4)) return;
+    var display =
+        ev.world.spawn(block.clone(), BlockDisplay.class, d -> {
+          d.setPersistent(false);
+          d.setBlock(data);
+          d.setGlowing(true);
+          d.setGlowColorOverride(glow);
+          d.setBrightness(new Display.Brightness(15, 15));
+          d.setViewRange(1.6f);
+          d.setTransformation(new org.bukkit.util.Transformation(
+              new org.joml.Vector3f(-0.03f, -0.03f, -0.03f), new org.joml.AxisAngle4f(), new org.joml.Vector3f(1.06f, 1.06f, 1.06f), new org.joml.AxisAngle4f()));
+          d.addScoreboardTag(LABEL_TAG);
+          d.getPersistentDataContainer().set(tagKey, PersistentDataType.STRING, ev.id);
+        });
+    ev.markerId = display.getUniqueId();
+  }
+
+  private void removeMarker(Ev ev) {
+    if (ev.markerId == null) return;
+    var known = Bukkit.getEntity(ev.markerId);
+    if (known != null) known.remove();
+    ev.markerId = null;
+  }
+
+  private void removeDisplays(Ev ev) {
+    removeMarker(ev);
+    if (ev.labelId != null) {
+      var known = Bukkit.getEntity(ev.labelId);
+      if (known != null) known.remove();
+      ev.labelId = null;
+    }
+  }
+
+  /** The speaker is the meteorologist: no "Сервер »" prefix; one line per recipient. */
+  private void narrate(Ev ev, Player to, String key, Map<String, String> vars) {
+    if (ev.mega) to.sendMessage(lang.render(megaKey(key), vars));
+    else lang.send(to, key, vars);
+  }
+
+  /** A shared line has its own mega variant that opens with the speaker ({@code rift-sealed} -> {@code mega-rift-sealed}). */
+  private static String megaKey(String key) {
+    return key.startsWith("calamity.mega-") ? key : "calamity.mega-" + key.substring("calamity.".length());
+  }
+
+  /** A mega event is announced to the whole server by the herald, in the meteorologist's words. */
+  private void heraldAnnounce(String key, Map<String, String> vars) {
+    HeraldBridge.announce(plugin.getLogger(), lang.render(key, vars));
   }
 
   // ---------------------------------------------------------------- effects (near players only)
@@ -968,7 +1242,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         long step = m.age - m.wetCheckAge;
         m.wetCheckAge = m.age;
         int wet = wetBlocks(m);
-        m.cool.advance(Math.min(step, 5000), EventRules.wetEnough(wet, m.body.size() + 1, cfg().d("meteor.cool-wet-fraction", 0.15)));
+        m.cool.advance(Math.min(step, 5000), EventRules.wetEnough(wet, shellOf(m).size() + 1, cfg().d("meteor.cool-wet-fraction", 0.3)));
         coolBar(m, wet);
         if (m.cool.done()) extinguish(m);
       }
@@ -982,7 +1256,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private void enterMeteor(Meteor m, MeteorStage stage) {
     switch (stage) {
       case INCOMING -> {
-        if (m.warnMs > 0) announceWarned(m, "calamity.meteor-warn", m.warnMs);
+        if (m.warnMs > 0 && m.mega) heraldAnnounce("calamity.mega-meteor-warn", where(m, "time", Long.toString(Math.max(1, m.warnMs / 1000))));
+        else if (m.warnMs > 0) announceWarned(m, "calamity.meteor-warn", m.warnMs);
       }
       case FALLING -> {
         if (m.fallMs > 0) animateFall(m);
@@ -1017,10 +1292,17 @@ public final class WorldEvents implements Listener, AutoCloseable {
             }
             double t = i / (double) steps;
             var at = target.clone().add(sx * (1 - t), 70 * (1 - t), sz * (1 - t));
-            particles(at, Particle.FLAME, 14, 0.5, 0.02);
-            particles(at, Particle.LARGE_SMOKE, 8, 0.6, 0.01);
-            particles(at, Particle.LAVA, 2, 0.4, 0);
-            particles(at, Particle.EXPLOSION, 1, 0.8, 0);
+            // 2026-12-15 (owner): more particles the closer it gets, spread over the size of the ball, with a smoky tail behind it.
+            double size = Math.max(1.0, m.bodyR * (0.35 + 0.65 * t));
+            int dense = Math.min(110, (int) Math.round((m.mega ? 2.2 : 1.4) * (12 + 110 * t * t)));
+            volume(at, Particle.FLAME, dense, size * 0.6, size * 0.6, size * 0.6, 0.03);
+            volume(at, Particle.LARGE_SMOKE, dense / 2, size * 0.7, size * 0.7, size * 0.7, 0.02);
+            volume(at, Particle.LAVA, 2 + (int) (6 * t), size * 0.5, size * 0.5, size * 0.5, 0);
+            if (i % 2 == 0) volume(at, Particle.EXPLOSION, 1, size * 0.5, size * 0.5, size * 0.5, 0);
+            for (int tail = 1; tail <= 4; tail++) {
+              var back = at.clone().add(sx * 0.04 * tail, 4.0 * tail, sz * 0.04 * tail);
+              volume(back, Particle.CAMPFIRE_COSY_SMOKE, 3 + (int) (6 * t), size * 0.5, 0.4, size * 0.5, 0.02);
+            }
             if (i == 1 && m.flavour == Flavour.LOUD) sound(target, Sound.ENTITY_BLAZE_SHOOT, 3f, 0.5f);
             if (m.flavour == Flavour.LOUD && i % 6 == 0) sound(at, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 3f, 0.5f);
             if (m.flavour == Flavour.LOUD && t > 0.6 && i % 5 == 0) shake(target, 40, 1);
@@ -1043,10 +1325,12 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (m.flavour == Flavour.LOUD) sound(at, Sound.ENTITY_GENERIC_EXPLODE, 4f, 0.6f);
     boolean loud = m.flavour == Flavour.LOUD;
     m.raidPlanned = CalamityRules.roll(e.d(loud ? "meteor.raid-chance-loud" : "meteor.raid-chance-quiet", loud ? 1 : 0.5), random);
-    if (m.mega) m.nextPhaseAge = m.age + e.i("mega.meteor.phase-seconds", 40) * 1000L;
-    m.raidAt = m.age + e.i("meteor.raid-delay-seconds", 5) * 1000L;
+    // 2026-12-15 (owner): the raiders of a mega meteorite showed up at once. Now the first phase and the raid come later.
+    if (m.mega) m.nextPhaseAge = m.age + e.i("mega.meteor.first-phase-seconds", 90) * 1000L;
+    m.raidAt = m.age + (m.mega ? e.i("mega.meteor.raid-delay-seconds", 150) : e.i("meteor.raid-delay-seconds", 5)) * 1000L;
     m.raidEndAge = m.raidAt + e.i("meteor.raid-duration-seconds", 240) * 1000L;
-    if (loud) announceLoud(m, "calamity.meteor-impact");
+    if (loud && m.mega) heraldAnnounce("calamity.mega-meteor-impact", where(m));
+    else if (loud) announceLoud(m, "calamity.meteor-impact");
   }
 
   private static final List<org.bukkit.block.BlockFace> SIDES = List.of(org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.DOWN,
@@ -1057,10 +1341,26 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return false;
   }
 
-  /** How many blocks of the meteorite (core included) touch water. */
+  /**
+   * 2026-12-15: half of the ball is buried now, and the cooling share counted the WHOLE body (interior and buried half included), which no
+   * amount of water could ever touch. The share is of the exposed shell: body blocks with air or water beside them.
+   */
+  private List<int[]> shellOf(Meteor m) {
+    if (m.shell == null) {
+      var inside = new HashSet<Long>();
+      for (int[] b : m.body) inside.add(EventRules.blockKey(b[0], b[1], b[2]));
+      m.shell = EventRules.shell(m.body, inside, at -> {
+        var type = m.world.getBlockAt(at[0], at[1], at[2]).getType();
+        return type.isAir() || type == Material.WATER;
+      });
+    }
+    return m.shell;
+  }
+
+  /** How many exposed blocks of the meteorite (core included) touch water. */
   private int wetBlocks(Meteor m) {
     int n = wet(m.world.getBlockAt(m.coreX, m.coreY, m.coreZ)) ? 1 : 0;
-    for (int[] b : m.body) if (wet(m.world.getBlockAt(b[0], b[1], b[2]))) n++;
+    for (int[] b : shellOf(m)) if (wet(m.world.getBlockAt(b[0], b[1], b[2]))) n++;
     return n;
   }
 
@@ -1082,7 +1382,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     particles(at, Particle.CAMPFIRE_COSY_SMOKE, 2, 0.3, 0.04);
     if (random.nextInt(3) == 0) particles(at, Particle.FLAME, 8, 0.3, 0.1);
     if (m.age >= m.nextFxAge) {
-      m.nextFxAge = m.age + 5000 + random.nextInt(6000);
+      m.nextFxAge = m.age + 9000 + random.nextInt(9000);
       sound(m.center(), Sound.BLOCK_LAVA_POP, 2f, 0.6f);
       sound(m.center(), random.nextBoolean() ? Sound.ENTITY_GENERIC_EXPLODE : Sound.BLOCK_LAVA_AMBIENT, 1.2f, 0.5f);
       particles(m.center().add(0, m.rim * 0.4, 0), Particle.EXPLOSION, 3, 2.5, 0);
@@ -1213,7 +1513,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
               m.participants.size(),
               players.size(),
               settings.get().i("online-full-strength", 8));
-      for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150))) lang.send(p, "calamity.meteor-raid");
+      for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150))) narrate(m, p, "calamity.meteor-raid", Map.of());
     }
     if (m.age >= m.raidEndAge) {
       m.raidDone = true;
@@ -1289,7 +1589,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (away.lengthSquared() < 0.01) away = new org.bukkit.util.Vector(1, 0, 0);
       p.setVelocity(away.normalize().multiply(0.9).setY(0.45));
     }
-    if (m.flavour == Flavour.LOUD && playerNear(m, 80)) {
+    if (m.flavour == Flavour.LOUD && !m.mega && playerNear(m, 80)) {
       int burst = Math.min(6 + r / 2, globalRoom());
       for (int i = 0; i < burst; i++) {
         var spot = spawnSpot(m.world, m.x, m.z, r + 2, r + 8);
@@ -1400,8 +1700,15 @@ public final class WorldEvents implements Listener, AutoCloseable {
     boolean last = m.megaPhase >= m.megaPhases;
     var at = m.center().add(0, m.rim * 0.3, 0);
     particles(at, Particle.EXPLOSION_EMITTER, 3, m.rim * 0.4, 0);
-    particles(at, Particle.LAVA, 60, m.rim * 0.5, 0);
-    particles(at, Particle.LARGE_SMOKE, 80, m.rim * 0.5, 0.06);
+    // 2026-12-15 (owner): the phases were thin; a blast now fills the volume of the ball, and more with every phase.
+    int bursts = 6 + 2 * m.megaPhase;
+    for (int i = 0; i < bursts; i++) {
+      var spot = at.clone().add((random.nextDouble() - 0.5) * m.bodyR * 1.6, random.nextDouble() * m.bodyR, (random.nextDouble() - 0.5) * m.bodyR * 1.6);
+      volume(spot, Particle.EXPLOSION, 2, 1.0, 1.0, 1.0, 0);
+      volume(spot, Particle.LAVA, 14, 1.5, 1.5, 1.5, 0);
+      volume(spot, Particle.LARGE_SMOKE, 18, 1.8, 1.8, 1.8, 0.05);
+      volume(spot, Particle.FLAME, 20, 1.5, 1.5, 1.5, 0.12);
+    }
     sound(at, Sound.ENTITY_GENERIC_EXPLODE, 5f, 0.5f);
     sound(at, Sound.ENTITY_WARDEN_SONIC_BOOM, 4f, 0.6f);
     shake(m.center(), m.rim * 6.0, 8);
@@ -1420,6 +1727,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       m.ledger.plan(m.world.getBlockAt(b[0], b[1], b[2]), Material.AIR.createBlockData());
       m.body.remove(b);
     }
+    m.shell = null;
     commitStaged(m, (a, c) -> Integer.compare(c[1], a[1]), 3, 4,
         (i, steps) -> {
           particles(m.center().add(0, m.rim * 0.5, 0), Particle.EXPLOSION, 6, m.rim * 0.5, 0);
@@ -1432,7 +1740,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (spot != null) spawnRaider(m, spot);
     }
     for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150)))
-      lang.send(p, last ? "calamity.mega-meteor-split" : "calamity.mega-meteor-phase",
+      narrate(m, p, last ? "calamity.mega-meteor-split" : "calamity.mega-meteor-phase",
           Map.of("phase", Integer.toString(m.megaPhase), "phases", Integer.toString(m.megaPhases)));
     if (last) {
       m.nextPhaseAge = m.age + 6000;
@@ -1460,7 +1768,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       var target = nearestPlayer(at, 60);
       if (target != null) mob.setTarget(target);
     }
-    for (Player p : near(m.world, m.x, m.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.mega-wither");
+    for (Player p : near(m.world, m.x, m.z, cfg().d("announce-radius", 150))) narrate(m, p, "calamity.mega-wither", Map.of());
   }
 
   /** The boss drops nothing of its own; its death pays everyone who fought near the meteorite from the mega table. */
@@ -1489,7 +1797,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         p.giveExp(e.i("mega.loot-xp", 200));
         giveExtra("loot.mega-meteor-extra", m, p, null);
       }
-      for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150))) lang.send(p, "calamity.mega-wither-dead");
+      for (Player p : near(m.world, m.x, m.z, e.d("announce-radius", 150))) narrate(m, p, "calamity.mega-wither-dead", Map.of());
     }
   }
 
@@ -1528,9 +1836,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
     var cell = r.cells.get(random.nextInt(r.cells.size()));
     var top = new Location(r.world, cell[0] + 0.5, cell[3] + 1, cell[2] + 0.5);
     particles(top, Particle.EXPLOSION_EMITTER, 2, 1, 0);
-    particles(top, Particle.LAVA, 50, 2, 0);
-    particles(top, Particle.FLAME, 60, 1.5, 0.4);
-    particles(top, Particle.LARGE_SMOKE, 50, 1.5, 0.1);
+    volume(top.clone().add(0, 3, 0), Particle.LAVA, 90, 3, 3.5, 3, 0);
+    volume(top.clone().add(0, 3, 0), Particle.FLAME, 140, 2.5, 4, 2.5, 0.35);
+    volume(top.clone().add(0, 5, 0), Particle.LARGE_SMOKE, 120, 3, 5, 3, 0.1);
+    volume(top.clone().add(0, 2, 0), Particle.ASH, 160, 5, 3, 5, 0);
     sound(top, Sound.ENTITY_GENERIC_EXPLODE, 4f, 0.5f);
     sound(top, Sound.ENTITY_ENDER_DRAGON_GROWL, 2f, 0.5f);
     shake(top, 48, 4);
@@ -1558,56 +1867,78 @@ public final class WorldEvents implements Listener, AutoCloseable {
     }
   }
 
-  /** Digs a new strip at one end of the gash (or along its side) through the ledger, so sealing and rollback still cover it. */
+  /**
+   * 2026-12-15 (owner): growth looked like a rectangle bitten out of the ground. Now the crack creeps on: from an end of the gash (or from a
+   * point of its side) a wandering line is dug whose width and depth fade out towards its tip, and the new blocks appear from the root
+   * outwards, as if the ground were tearing along it. Through the ledger, so sealing and rollback still cover it.
+   */
   private void growRift(Rift r) {
-    int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE, sideMin = Integer.MAX_VALUE, sideMax = Integer.MIN_VALUE;
+    int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+    int[] first = null, last = null;
     for (int[] c : r.cells) {
-      int along = r.axisX ? c[0] : c[2], side = r.axisX ? c[2] : c[0];
-      min = Math.min(min, along);
-      max = Math.max(max, along);
-      sideMin = Math.min(sideMin, side);
-      sideMax = Math.max(sideMax, side);
+      int along = r.axisX ? c[0] : c[2];
+      if (along < min) {
+        min = along;
+        first = c;
+      }
+      if (along > max) {
+        max = along;
+        last = c;
+      }
     }
-    boolean lengthwise = random.nextBoolean();
+    if (first == null || last == null) return;
+    boolean lengthwise = random.nextInt(3) > 0;
     int dir = random.nextBoolean() ? 1 : -1;
-    int strip = 6, half = 3;
-    var fresh = new ArrayList<int[]>();
+    int[] root = lengthwise ? (dir > 0 ? last : first) : r.cells.get(random.nextInt(r.cells.size()));
+    int rootAlong = r.axisX ? root[0] : root[2], rootAcross = r.axisX ? root[2] : root[0];
+    int length = lengthwise ? 9 + random.nextInt(8) : 6 + random.nextInt(6);
+    // Sideways growth leaves the gash at a slant: the walk drifts to one side as well as wandering.
+    int slant = lengthwise ? 0 : (random.nextBoolean() ? 1 : -1);
     int before = r.cells.size();
-    if (lengthwise) {
-      int start = dir > 0 ? max + 1 : min - 1;
-      int mid = (sideMin + sideMax) / 2;
-      for (int i = 0; i < strip; i++)
-        for (int k = -half; k <= half; k++) growColumn(r, start + dir * i, mid + k, i, k, half);
-    } else {
-      int start = dir > 0 ? sideMax + 1 : sideMin - 1;
-      int mid = (min + max) / 2;
-      // Sideways growth is a shorter, wider bite out of the middle of the gash.
-      for (int i = 0; i < strip / 2; i++)
-        for (int k = -(half + 4); k <= half + 4; k++) growColumn(r, mid + k, start + dir * i, i, k, half);
+    int across = rootAcross, along = rootAlong;
+    for (int i = 1; i <= length; i++) {
+      int step = lengthwise ? dir : slant;
+      if (lengthwise) {
+        along += step;
+        across += random.nextInt(3) - 1;
+      } else {
+        across += step;
+        along += random.nextInt(3) - 1;
+      }
+      int half = EventRules.growthHalfWidth(i, length, 3, random);
+      for (int k = -half; k <= half; k++) {
+        if (Math.abs(k) == half && half >= 2 && random.nextBoolean()) continue;
+        // (A, B) are the coordinates along and across the gash; lengthwise the width is added across, sideways along.
+        int alongAt = lengthwise ? along : along + k, acrossAt = lengthwise ? across + k : across;
+        growColumn(r, r.axisX ? alongAt : acrossAt, r.axisX ? acrossAt : alongAt, i, k, half, 1 - i / (double) (length + 1));
+      }
     }
-    for (int i = before; i < r.cells.size(); i++) fresh.add(r.cells.get(i));
+    var fresh = new ArrayList<int[]>(r.cells.subList(before, r.cells.size()));
     if (fresh.isEmpty()) return;
     r.chunks = null; // the footprint grew: the loaded-chunk cache must be rebuilt
+    blackenWalls(r.world, r, fresh);
     scorchGround(r.world, r, EventRules.scorchRadius(cfg().i("mega.rift.scorch-radius", 14)), fresh);
-    commitStaged(r, (a, c) -> Integer.compare(c[1], a[1]), 4, 5,
+    final int rx = root[0], rz = root[2];
+    commitStaged(r, (x, y) -> Double.compare(Math.hypot(x[0] - rx, x[2] - rz), Math.hypot(y[0] - rx, y[2] - rz)), 8, 4,
         (i, steps) -> {
           var c = fresh.get(Math.min(fresh.size() - 1, i * fresh.size() / Math.max(1, steps)));
           var at = new Location(r.world, c[0] + 0.5, c[3] + 1, c[2] + 0.5);
-          particles(at, Particle.EXPLOSION, 4, 1.2, 0);
-          particles(at, Particle.LAVA, 20, 1.2, 0);
-          sound(at, Sound.BLOCK_DEEPSLATE_BREAK, 3f, 0.5f);
+          particles(at, Particle.EXPLOSION, 2, 1.2, 0);
+          volume(at, Particle.LAVA, 14, 1.2, 1.0, 1.2, 0);
+          volume(at, Particle.LARGE_SMOKE, 16, 1.4, 1.0, 1.4, 0.05);
+          if (i % 2 == 0) sound(at, Sound.BLOCK_DEEPSLATE_BREAK, 2.5f, 0.5f);
         },
         () -> {});
-    for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.mega-rift-grows");
+    for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) narrate(r, p, "calamity.mega-rift-grows", Map.of());
   }
 
   /** {@code a}/{@code b} are the coordinates along and across the gash (swapped back to x/z by the axis). */
-  private void growColumn(Rift r, int a, int b, int i, int k, int half) {
-    int x = r.axisX ? a : b, z = r.axisX ? b : a;
+  private void growColumn(Rift r, int x, int z, int i, int k, int half, double along) {
     if (!r.columns.add(((long) x << 32) ^ (z & 0xffffffffL))) return;
     if (!r.world.isChunkLoaded((x - 1) >> 4, (z - 1) >> 4) || !r.world.isChunkLoaded((x + 1) >> 4, (z + 1) >> 4)) return;
     if (love.claimed(new Location(r.world, x, r.baseY, z))) return;
-    int d = riftColumnDepth(r.seed, 0.5, i, k, half, true);
+    // The tip is shallower than the root: the crack fades out instead of ending in a wall.
+    int d = riftColumnDepth(r.seed, Math.max(0.15, along), i, k, half, true);
     digColumn(r, x, z, d, r.baseY);
   }
 
@@ -1628,6 +1959,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (entity instanceof LivingEntity living) {
         noDrops(living);
         living.setRemoveWhenFarAway(false);
+        living.customName(lang.render("calamity.guard-warden-name"));
+        living.setCustomNameVisible(true);
       }
       if (entity instanceof Mob mob) {
         var target = nearestPlayer(at, 60);
@@ -1638,7 +1971,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       out++;
     }
     r.guardsTotal += out;
-    for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.mega-rift-wardens");
+    for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) narrate(r, p, "calamity.mega-rift-wardens", Map.of());
   }
 
   // ---------------------------------------------------------------- rift
@@ -1668,23 +2001,23 @@ public final class WorldEvents implements Listener, AutoCloseable {
     particles(rise, Particle.SOUL_FIRE_FLAME, 4, 0.4, 0.09);
     particles(rise, Particle.REVERSE_PORTAL, 10, 0.7, 0.3);
     particles(rise, Particle.FALLING_LAVA, 3, 0.5, 0);
-    if (random.nextInt(8) == 0) sound(rise, Sound.BLOCK_LAVA_POP, 1.5f, 0.7f);
+    // 2026-12-15 (owner): the sounds of the gash were too frequent; roars and groans are now several times rarer.
+    if (random.nextInt(30) == 0) sound(rise, Sound.BLOCK_LAVA_POP, 1.2f, 0.7f);
     if (r.age >= r.nextShakeAge) {
-      r.nextShakeAge = r.age + 3000 + random.nextInt(4000);
+      r.nextShakeAge = r.age + 9000 + random.nextInt(9000);
       shake(r.center(), 26, 2);
-      sound(r.center(), Sound.ENTITY_RAVAGER_ROAR, 1.2f, 0.4f);
+      if (random.nextInt(3) == 0) sound(r.center(), Sound.ENTITY_RAVAGER_ROAR, 1.0f, 0.4f);
       particles(r.center(), Particle.EXPLOSION, 4, 3.5, 0);
     }
-    closeHint(r);
     if (r.age >= r.nextGroanAge) {
-      sound(r.center(), random.nextBoolean() ? Sound.ENTITY_WARDEN_NEARBY_CLOSE : Sound.BLOCK_DEEPSLATE_BREAK, 1.5f, 0.5f);
-      r.nextGroanAge = r.age + 20_000 + random.nextInt(30_000);
+      sound(r.center(), random.nextBoolean() ? Sound.ENTITY_WARDEN_NEARBY_CLOSE : Sound.BLOCK_DEEPSLATE_BREAK, 1.2f, 0.5f);
+      r.nextGroanAge = r.age + 60_000 + random.nextInt(60_000);
     }
     if (r.age - r.warnMs < r.wavesMs && r.age >= r.nextWaveAge) {
       wave(r, false, players);
       r.nextWaveAge = r.age + EventRules.waveDelayMillis(e.i("rift.wave-seconds-min", 20), e.i("rift.wave-seconds-max", 30), random);
     }
-    if (r.age >= r.nextGuardAge) {
+    if (r.core != null && r.age >= r.nextGuardAge) {
       r.nextGuardAge = r.age + 5000;
       keepGuards(r);
     }
@@ -1694,13 +2027,22 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private void enterRift(Rift r, RiftStage stage) {
     switch (stage) {
       case INCOMING -> {
-        if (r.warnMs > 0) announceWarned(r, "calamity.rift-warn", r.warnMs);
+        if (r.warnMs > 0 && r.mega) heraldAnnounce("calamity.mega-rift-warn", where(r, "time", Long.toString(Math.max(1, r.warnMs / 1000))));
+        else if (r.warnMs > 0) announceWarned(r, "calamity.rift-warn", r.warnMs);
       }
       case OPEN -> openRift(r);
       case CLOSING -> {
         r.finalWave = true;
         wave(r, true, active());
-        for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) lang.send(p, "calamity.rift-closing");
+        for (Player p : near(r.world, r.x, r.z, cfg().d("announce-radius", 150))) narrate(r, p, "calamity.rift-closing", Map.of());
+        // 2026-12-15 (owner): an ordinary rift closes by itself; whoever fought its waves or dug its floor is paid as it does.
+        if (!r.mega && r.sealedAge < 0) {
+          reward(r);
+          for (UUID id : r.participants) {
+            var p = Bukkit.getPlayer(id);
+            if (p != null) love.stat(p, "rift.sealed", 1);
+          }
+        }
       }
       default -> {}
     }
@@ -1709,10 +2051,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private void openRift(Rift r) {
     var e = cfg();
     r.nextWaveAge = r.age + 6000 + EventRules.waveDelayMillis(e.i("rift.wave-seconds-min", 20), e.i("rift.wave-seconds-max", 30), random);
-    r.nextGroanAge = r.age + 10_000;
+    r.nextGroanAge = r.age + 20_000;
     r.nextGuardAge = r.age + 3000;
     if (r.mega) r.nextEruptionAge = r.age + 12_000 + EventRules.waveDelayMillis(e.i("mega.rift.eruption-seconds-min", 14), e.i("mega.rift.eruption-seconds-max", 26), random);
-    hologram(r, "calamity.rift-holo-open");
     boolean loud = r.flavour == Flavour.LOUD;
     if (loud) sound(r.center(), Sound.ENTITY_WARDEN_NEARBY_CLOSER, 3f, 0.5f);
     // 2026-12-13: the ground tears open in stages: twelve batches from the middle outwards and top down, every one with a
@@ -1724,7 +2065,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
       return byDistance != 0 ? byDistance : Integer.compare(c[1], a[1]);
     };
     commitStagedOpen(r, fromMiddle, steps);
-    if (loud) announceLoud(r, "calamity.rift-open");
+    if (loud && r.mega) heraldAnnounce("calamity.mega-rift-open", where(r));
+    else if (loud) announceLoud(r, "calamity.rift-open");
     if (EventRules.chain(e.d("chain.meteor-near-rift", 0.2), meteors.size(), e.maxMeteors, random))
       chains.add(new Chain("meteor", r.center(), clock.getAsLong() + 60_000 + random.nextInt(80_000), Flavour.QUIET));
   }
@@ -1765,19 +2107,6 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   private static boolean isHeart(Rift r, Block b) {
     return r.core != null && r.core[0] == b.getX() && r.core[1] == b.getY() && r.core[2] == b.getZ();
-  }
-
-  private final Map<UUID, Long> hinted = new HashMap<>();
-
-  /** Tells players standing near an open rift how to close it, at most once in 45 seconds each. */
-  private void closeHint(Rift r) {
-    long now = clock.getAsLong();
-    for (Player p : near(r.world, r.x, r.z, 30)) {
-      if (now - hinted.getOrDefault(p.getUniqueId(), 0L) < 45_000) continue;
-      hinted.put(p.getUniqueId(), now);
-      lang.send(p, "calamity.rift-hint");
-    }
-    if (hinted.size() > 256) hinted.values().removeIf(t -> now - t > 60_000);
   }
 
   private void wave(Rift r, boolean last, List<Player> players) {
@@ -1848,7 +2177,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
    * stuck behind guards nobody can reach.
    */
   private void keepGuards(Rift r) {
-    if (r.sealedAge >= 0 || !siteLoaded(r)) return;
+    if (r.core == null || r.sealedAge >= 0 || !siteLoaded(r)) return;
     r.guards.removeIf(id -> {
       var e = Bukkit.getEntity(id);
       return e == null || !e.isValid();
@@ -1881,6 +2210,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
     gear.setItemInMainHand(new ItemStack(skeleton ? Material.BOW : netherite ? Material.NETHERITE_SWORD : Material.DIAMOND_SWORD));
     noDrops(living);
     buff(living, 5.0, 0.9);
+    // 2026-12-15 (owner): a name over the head, so the guards of the core are told from the ordinary mobs of the rift.
+    living.customName(lang.render("calamity.guard-name"));
+    living.setCustomNameVisible(true);
     // Zombies burn in daylight and a rift is mostly daylight: a guard must not melt before it is fought.
     living.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, PotionEffect.INFINITE_DURATION, 0, false, false));
     living.setRemoveWhenFarAway(false);
@@ -1890,6 +2222,16 @@ public final class WorldEvents implements Listener, AutoCloseable {
     }
     particles(at, Particle.SOUL_FIRE_FLAME, 20, 0.5, 0.06);
     sound(at, Sound.ENTITY_WITHER_SPAWN, 0.5f, 1.8f);
+  }
+
+  /** 2026-12-15: whoever kills a mob of an event takes part in it, so an ordinary rift that closes by itself still pays its fighters. */
+  @EventHandler(priority = EventPriority.MONITOR)
+  public void eventMobDeath(EntityDeathEvent event) {
+    var killer = event.getEntity().getKiller();
+    if (killer == null) return;
+    String id = event.getEntity().getPersistentDataContainer().get(tagKey, PersistentDataType.STRING);
+    if (id == null) return;
+    for (Ev ev : all()) if (ev.id.equals(id)) ev.participants.add(killer.getUniqueId());
   }
 
   /** Guards drop nothing and give no experience; their death is what lets the core split. */
@@ -1906,7 +2248,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         var killer = event.getEntity().getKiller();
         if (killer != null) r.participants.add(killer.getUniqueId());
         if (r.guardsDead >= r.guardsTotal && r.sealedAge < 0)
-          for (Player p : near(r.world, r.x, r.z, 40)) lang.send(p, "calamity.rift-core-open");
+          for (Player p : near(r.world, r.x, r.z, 40)) narrate(r, p, "calamity.rift-core-open", Map.of());
       }
   }
 
@@ -1915,7 +2257,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     sound(b.getLocation(), Sound.BLOCK_ANVIL_LAND, 1f, 0.5f);
     particles(b.getLocation().add(0.5, 1, 0.5), Particle.FLAME, 10, 0.3, 0.05);
     if (r.guardsDead < r.guardsTotal || guardsAlive(r) > 0) {
-      if (!quiet(p)) lang.send(p, "calamity.rift-guards", Map.of("n", Integer.toString(Math.max(1, r.guardsTotal - r.guardsDead))));
+      if (!quiet(p)) narrate(r, p, "calamity.rift-guards", Map.of("n", Integer.toString(Math.max(1, r.guardsTotal - r.guardsDead))));
       return;
     }
     int hits = EventRules.coreHit(r.coreHits, r.age, r.lastHitAge, cfg().i("rift.core-hit-cooldown-ms", 500));
@@ -1966,7 +2308,6 @@ public final class WorldEvents implements Listener, AutoCloseable {
               if (CustomBlocks.place(custom, b.getLocation())) r.ledger.markCustom(b);
             }
         });
-    hologram(r, "calamity.rift-holo-sealed");
     sound(r.center(), Sound.BLOCK_BEACON_ACTIVATE, 2f, 1.2f);
     sound(r.center(), Sound.BLOCK_END_PORTAL_SPAWN, 1.5f, 1.4f);
     particles(r.center(), Particle.CLOUD, 30, 1.5, 0.05);
@@ -1978,7 +2319,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
       var p = Bukkit.getPlayer(id);
       if (p != null) love.stat(p, "rift.sealed", 1);
     }
-    for (Player p : near(r.world, r.x, r.z, e.d("announce-radius", 150))) lang.send(p, "calamity.rift-sealed");
+    for (Player p : near(r.world, r.x, r.z, e.d("announce-radius", 150))) narrate(r, p, "calamity.rift-sealed", Map.of());
   }
 
   /** Guaranteed: 1-2 scrap and experience for each of up to a few participants standing near. */
@@ -2076,32 +2417,6 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return Bukkit.getServicesManager().load(HologramService.class);
   }
 
-  private void hologram(Rift r, String key) {
-    var hs = holograms();
-    if (hs == null || r.cells.isEmpty()) return;
-    String id = HOLO_PREFIX + r.id;
-    var cell = r.cells.get(r.cells.size() / 2);
-    var hologram =
-        new Hologram(
-            id,
-            Position.of(new Location(r.world, cell[0] + 0.5, cell[3] + 1.8, cell[2] + 0.5)),
-            List.of(new Page(List.of(new Line(key, "")), null)),
-            0,
-            false,
-            0.27,
-            24);
-    r.holo =
-        r.holo
-            .handle((v, error) -> null)
-            .thenCompose(
-                v -> main.call(() -> hs.save(hologram, hs.get(id).map(Snapshot::revision).orElse(0L))).thenCompose(f -> f))
-            .exceptionally(
-                error -> {
-                  plugin.getLogger().warning("calamity events: hologram not saved: " + error);
-                  return null;
-                });
-  }
-
   private void removeHologram(Rift r) {
     var hs = holograms();
     if (hs == null) return;
@@ -2191,8 +2506,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
   /** Removes tagged leftovers (a crash, a reload) from the loaded worlds. */
   private void sweepTagged() {
     for (World w : Bukkit.getWorlds())
-      for (Mob mob : w.getEntitiesByClass(Mob.class))
-        if (mob.getPersistentDataContainer().has(tagKey, PersistentDataType.STRING)) mob.remove();
+      for (Entity entity : w.getEntitiesByClasses(Mob.class, Display.class))
+        if (entity.getPersistentDataContainer().has(tagKey, PersistentDataType.STRING)) entity.remove();
   }
 
   private Location spawnSpot(World w, int cx, int cz, double min, double max) {
@@ -2219,6 +2534,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     rifts.remove(ev);
     if (ev instanceof Meteor m && m.fall != null) m.fall.cancel();
     removeMobs(ev);
+    removeDisplays(ev);
     if (ev instanceof Rift r) removeHologram(r);
     var around = near(ev.world, ev.x, ev.z, 12);
     orphans.addAll(ev.ledger.restoreAll());
@@ -2759,7 +3075,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     sound(at, Sound.ENTITY_WITHER_SPAWN, 2f, 0.6f);
     r(ev);
     for (Player each : near(p.getWorld(), altar.getX(), altar.getZ(), e.d("announce-radius", 150)))
-      lang.send(each, "calamity.ritual-done", Map.of("name", p.getName()));
+      each.sendMessage(lang.render("calamity.ritual-done", Map.of("name", p.getName())));
   }
 
   /** Marks the event of a ritual as joined by everyone at the altar, so they share the reward. */

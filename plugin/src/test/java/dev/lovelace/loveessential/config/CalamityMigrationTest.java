@@ -44,7 +44,7 @@ class CalamityMigrationTest {
     assertEquals(24, config.getInt("events.mob-cap"));
     assertEquals(14, config.getInt("events.meteor.raiders-min"));
     assertEquals(15, config.getInt("events.meteor.raiders-max"), "an owner's own value stays");
-    assertEquals(5, config.getInt("events.scale-version"));
+    assertEquals(6, config.getInt("events.scale-version"));
   }
 
   @Test void raidDelayDefaultBecomesAFewSecondsButOwnValueStays() {
@@ -62,5 +62,20 @@ class CalamityMigrationTest {
     ancient.set("events.meteor.raid-delay-seconds", 300);
     ModuleConfigs.migrateCalamityScale(ancient);
     assertEquals(5, ancient.getInt("events.meteor.raid-delay-seconds"), "an old server walks every step");
+  }
+
+  @Test void riftLengthDefaultsGrowButOwnValuesStay() {
+    var old = new YamlConfiguration();
+    old.set("events.scale-version", 5);
+    old.set("events.rift.length-min", 18);
+    old.set("events.rift.length-max", 30);
+    old.set("events.mega.rift.length-min", 40);
+    old.set("events.mega.rift.length-max", 56);
+    ModuleConfigs.migrateCalamityScale(old);
+    assertEquals(24, old.getInt("events.rift.length-min"));
+    assertEquals(30, old.getInt("events.rift.length-max"), "an owner's own value stays");
+    assertEquals(54, old.getInt("events.mega.rift.length-min"));
+    assertEquals(72, old.getInt("events.mega.rift.length-max"));
+    assertEquals(6, old.getInt("events.scale-version"));
   }
 }

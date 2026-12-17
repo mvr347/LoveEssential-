@@ -132,6 +132,7 @@ public final class EventSettings {
     range(c, "rift.wave-size-min", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.wave-size-max", EventRules.WAVE_MIN, EventRules.WAVE_MAX);
     range(c, "rift.scorch-radius", 0, EventRules.SCORCH_MAX);
+    range(c, "rift.darkness-ticks", 0, 400);
     // Meteorologist games (2026-12-14): limits keep a typo from making a game unwinnable or endless.
     range(c, "meteorologist.games-hours", 1, 168);
     range(c, "meteorologist.game-cooldown-minutes", 0, 1440);
@@ -156,6 +157,8 @@ public final class EventSettings {
     range(c, "mega.meteor.crater-radius", EventRules.CRATER_MIN, EventRules.CRATER_MAX);
     range(c, "mega.meteor.phases", 2, 10);
     range(c, "mega.meteor.phase-seconds", 15, 300);
+    range(c, "mega.meteor.first-phase-seconds", 10, 600);
+    range(c, "mega.meteor.raid-delay-seconds", 2, 3600);
     range(c, "mega.meteor.phase-raiders", 0, 12);
     range(c, "mega.meteor.lifetime-minutes", 5, 120);
     range(c, "mega.rift.length-min", 20, EventRules.MEGA_LENGTH_MAX);
