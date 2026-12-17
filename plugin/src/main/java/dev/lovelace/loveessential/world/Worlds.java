@@ -105,15 +105,19 @@ public final class Worlds implements Listener, AutoCloseable {
                             } catch (RuntimeException e) {
                               // The message names the real cause (e.g. "server-thread-required" when a core runs
                               // scheduler tasks off the primary thread); the class name alone hid it.
+                              // The stack goes with the warning: an exception without a message (seen on Soulshale)
+                              // otherwise leaves only its class name, which cannot be traced to a line.
                               plugin
                                   .getLogger()
-                                  .warning(
+                                  .log(
+                                      java.util.logging.Level.WARNING,
                                       lang.text("worlds.load-failed")
                                           + " ["
                                           + d.id()
                                           + "] "
                                           + e.getClass().getSimpleName()
-                                          + (e.getMessage() == null ? "" : ": " + e.getMessage()));
+                                          + (e.getMessage() == null ? "" : ": " + e.getMessage()),
+                                      e);
                             }
                       entry.refresh();
                       return null;
