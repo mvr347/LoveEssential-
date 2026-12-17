@@ -322,7 +322,12 @@ public final class Worlds implements Listener, AutoCloseable {
               ? Boolean.valueOf(e.getValue())
               : Integer.valueOf(e.getValue()));
     }
-    if (d.spawn() != null) w.setSpawnLocation(d.spawn().location());
+    // The spawn belongs to the world being configured, so use that world directly: resolving the saved world UUID
+    // fails ("world-unavailable") on cores that hand out a different UUID for an already mounted world (Soulshale).
+    if (d.spawn() != null) {
+      var s = d.spawn();
+      w.setSpawnLocation(new Location(w, s.x(), s.y(), s.z(), s.yaw(), s.pitch()));
+    }
     for (var p : w.getPlayers()) mode(p, d);
   }
 
