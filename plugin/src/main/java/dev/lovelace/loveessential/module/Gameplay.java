@@ -435,6 +435,40 @@ public final class Gameplay implements Listener, AutoCloseable {
   /** The night begins at this time of day; 24000 is the next morning. */
   static final long NIGHT_START = 12542, DAY_LENGTH = 24000;
 
+  /** 101 percent can never be reached, so the vanilla night skip never starts while our own skip runs. */
+  static final int VANILLA_SKIP_OFF = 101;
+  static final int VANILLA_SLEEP_PERCENT = 100;
+  /** World game-rule values to bring back; kept in memory only (see {@link #backupValue}). */
+  private final Map<UUID, Integer> sleepRuleBackup = new HashMap<>();
+
+  /**
+   * The value to restore for a world whose rule currently reads {@code current}. A world that already reads 101 was left
+   * there by a crash (the rule is saved in level.dat), so it goes back to the vanilla default instead of staying off.
+   */
+  static int backupValue(int current) {
+    return current == VANILLA_SKIP_OFF ? VANILLA_SLEEP_PERCENT : current;
+  }
+
+  private void holdSleepRule(World w) {
+    Integer current = w.getGameRuleValue(GameRule.PLAYERS_SLEEPING_PERCENTAGE);
+    if (current == null) return;
+    sleepRuleBackup.putIfAbsent(w.getUID(), backupValue(current));
+    if (current != VANILLA_SKIP_OFF) w.setGameRule(GameRule.PLAYERS_SLEEPING_PERCENTAGE, VANILLA_SKIP_OFF);
+  }
+
+  private void releaseSleepRule(World w) {
+    Integer saved = sleepRuleBackup.remove(w.getUID());
+    if (saved != null) w.setGameRule(GameRule.PLAYERS_SLEEPING_PERCENTAGE, saved);
+  }
+
+  private void releaseSleepRules() {
+    for (UUID id : new ArrayList<>(sleepRuleBackup.keySet())) {
+      World w = Bukkit.getWorld(id);
+      if (w != null) releaseSleepRule(w);
+      else sleepRuleBackup.remove(id);
+    }
+  }
+
   private final Set<UUID> skipping = ConcurrentHashMap.newKeySet();
 
   /**
@@ -474,11 +508,16 @@ public final class Gameplay implements Listener, AutoCloseable {
   private void nightSkip() {
     if (!enabled.test("nightskip")) {
       skipping.clear();
+      releaseSleepRules();
       return;
     }
     double required = plugin.getConfig().getDouble("night-skip.required-percent", 50);
     double speed = plugin.getConfig().getDouble("night-skip.max-multiplier", 38);
     for (World w : Bukkit.getWorlds()) {
+      // Vanilla would skip the night by its own percentage rule (and a core that never delivers TimeSkipEvent cannot be
+      // stopped by cancelling it), so the rule itself is held off while someone here is covered by our night skip.
+      if (w.getPlayers().stream().anyMatch(p -> ((LoveEssentialPlugin) plugin).allows("nightskip", p))) holdSleepRule(w);
+      else releaseSleepRule(w);
       long timeOfDay = w.getTime();
       if (timeOfDay < NIGHT_START) {
         skipping.remove(w.getUID());
@@ -782,6 +821,7 @@ public final class Gameplay implements Listener, AutoCloseable {
     skinRequests.clear();
     if (task != null) task.cancel();
     if (nightTask != null) nightTask.cancel();
+    releaseSleepRules();
     HandlerList.unregisterAll(this);
     comfort.close();
     vanishFx.close();

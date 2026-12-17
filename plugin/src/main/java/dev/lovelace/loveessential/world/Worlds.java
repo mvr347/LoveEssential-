@@ -103,6 +103,8 @@ public final class Worlds implements Listener, AutoCloseable {
                             try {
                               loadWorld(d.value());
                             } catch (RuntimeException e) {
+                              // The message names the real cause (e.g. "server-thread-required" when a core runs
+                              // scheduler tasks off the primary thread); the class name alone hid it.
                               plugin
                                   .getLogger()
                                   .warning(
@@ -110,7 +112,8 @@ public final class Worlds implements Listener, AutoCloseable {
                                           + " ["
                                           + d.id()
                                           + "] "
-                                          + e.getClass().getSimpleName());
+                                          + e.getClass().getSimpleName()
+                                          + (e.getMessage() == null ? "" : ": " + e.getMessage()));
                             }
                       entry.refresh();
                       return null;
@@ -276,10 +279,12 @@ public final class Worlds implements Listener, AutoCloseable {
   }
 
   private World loadWorld(Definition d) {
-    MainThread.require();
     validate(d);
     entry.require(d.name(), d.environment());
     World world = Bukkit.getWorld(d.name());
+    // A world the core already loaded (Soulshale mounts "spawn" as a dimension at start) only needs its options applied;
+    // creating a world is the part that must run on the server thread.
+    if (world == null) MainThread.require();
     if (world == null) {
       world =
           new WorldCreator(d.name())
