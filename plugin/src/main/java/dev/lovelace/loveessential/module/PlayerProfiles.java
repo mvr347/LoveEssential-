@@ -232,6 +232,46 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     return Map.copyOf(result);
   }
 
+  /** How long the block/item totals stay cached. They only feed profile statistics, which need no second-level freshness. */
+  private static final long AGGREGATE_TTL_NANOS = java.time.Duration.ofSeconds(120).toNanos();
+
+  /**
+   * The materials the totals are summed over, filtered once: the loop used to run isLegacy/isBlock/isItem/getMaxDurability
+   * for every one of ~1.5k constants on each rebuild, on the main thread.
+   */
+  private record StatMaterials(
+      Material[] blocks, Material[] usedBlocks, Material[] items, Material[] durable) {
+    private static volatile StatMaterials cached;
+
+    static StatMaterials get() {
+      var c = cached;
+      if (c != null) return c;
+      var blocks = new java.util.ArrayList<Material>();
+      var usedBlocks = new java.util.ArrayList<Material>();
+      var items = new java.util.ArrayList<Material>();
+      var durable = new java.util.ArrayList<Material>();
+      for (var material : Material.values()) {
+        if (material.isLegacy()) continue;
+        if (material.isBlock()) {
+          blocks.add(material);
+          if (material.isItem()) usedBlocks.add(material);
+        }
+        if (material.isItem()) {
+          items.add(material);
+          if (material.getMaxDurability() > 0) durable.add(material);
+        }
+      }
+      c =
+          new StatMaterials(
+              blocks.toArray(Material[]::new),
+              usedBlocks.toArray(Material[]::new),
+              items.toArray(Material[]::new),
+              durable.toArray(Material[]::new));
+      cached = c;
+      return c;
+    }
+  }
+
   private void capture(Player p) {
     var m = new HashMap<String, String>();
     m.put("player", p.getName());
@@ -288,20 +328,17 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     m.put("villager_trades", "" + p.getStatistic(Statistic.TRADED_WITH_VILLAGER));
     var aggregate = blockStatistics.get(p.getUniqueId());
     if (aggregate == null
-        || System.nanoTime() - aggregate[0] > java.time.Duration.ofSeconds(30).toNanos()) {
+        || System.nanoTime() - aggregate[0] > AGGREGATE_TTL_NANOS) {
       long mined = 0, used = 0, crafted = 0, broken = 0;
-      for (var material : Material.values()) {
-        if (material.isLegacy()) continue;
-        if (material.isBlock()) {
-          mined += p.getStatistic(Statistic.MINE_BLOCK, material);
-          if (material.isItem()) used += p.getStatistic(Statistic.USE_ITEM, material);
-        }
-        if (material.isItem()) {
-          crafted += p.getStatistic(Statistic.CRAFT_ITEM, material);
-          if (material.getMaxDurability() > 0) broken += p.getStatistic(Statistic.BREAK_ITEM, material);
-        }
-      }
-      aggregate = new long[] {System.nanoTime(), mined, used, crafted, broken};
+      var kinds = StatMaterials.get();
+      for (var material : kinds.blocks()) mined += p.getStatistic(Statistic.MINE_BLOCK, material);
+      for (var material : kinds.usedBlocks()) used += p.getStatistic(Statistic.USE_ITEM, material);
+      for (var material : kinds.items()) crafted += p.getStatistic(Statistic.CRAFT_ITEM, material);
+      for (var material : kinds.durable()) broken += p.getStatistic(Statistic.BREAK_ITEM, material);
+      // Each player's clock starts a different distance into the interval: every cache was built in the same pass
+      // after a restart, so all of them expired together and one tick paid for every player at once.
+      long jitter = Math.floorMod(p.getUniqueId().hashCode(), 60_000) * 1_000_000L;
+      aggregate = new long[] {System.nanoTime() - jitter, mined, used, crafted, broken};
       blockStatistics.put(p.getUniqueId(), aggregate);
     }
     m.put("blocks_mined", "" + aggregate[1]);
