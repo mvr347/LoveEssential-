@@ -199,6 +199,14 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private final Set<UUID> vanished = new HashSet<>();
   private final Map<UUID, Long> warnedAt = new HashMap<>();
   private final List<Snap> orphans = new ArrayList<>();
+  /** One ordered thread for encoding the state; daemon, so a crash never waits for it. */
+  private final java.util.concurrent.ExecutorService encoder =
+      java.util.concurrent.Executors.newSingleThreadExecutor(
+          r -> {
+            var t = new Thread(r, "calamity-state-encoder");
+            t.setDaemon(true);
+            return t;
+          });
   private LongSupplier clock = System::currentTimeMillis;
   private LoveEssentialService.Registration interaction;
   private BukkitTask task, fxTask;
@@ -340,6 +348,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         plugin.getLogger().warning("calamity events: state not saved on shutdown: " + e);
       }
     }
+    encoder.shutdown();
   }
 
   void clock(LongSupplier c) {
@@ -359,18 +368,41 @@ public final class WorldEvents implements Listener, AutoCloseable {
       rec.id = ev.id;
       rec.kind = ev.kind();
       rec.world = ev.world.getName();
-      rec.blocks = new ArrayList<>(ev.ledger.snaps());
+      rec.blocks = copyOf(ev.ledger.snaps());
       if (ev instanceof Rift) rec.hologram = HOLO_PREFIX + ev.id;
       saved.events.add(rec);
     }
-    saved.orphans = new ArrayList<>(orphans);
+    saved.orphans = copyOf(orphans);
     return saved;
   }
 
-  /** Writes the record now; the returned future completes when it is stored. */
+  /** Deep copy: a Snap is mutable (its owned list grows while an event runs), so a shallow list copy is not safe to encode on another thread. */
+  private static List<Snap> copyOf(java.util.Collection<Snap> snaps) {
+    var out = new ArrayList<Snap>(snaps.size());
+    for (Snap s : snaps) {
+      var c = new Snap();
+      c.world = s.world;
+      c.x = s.x;
+      c.y = s.y;
+      c.z = s.z;
+      c.original = s.original;
+      c.owned = new ArrayList<>(s.owned);
+      c.custom = s.custom;
+      out.add(c);
+    }
+    return out;
+  }
+
+  /**
+   * Writes the record now; the returned future completes when it is stored. The copy is taken on the calling (main)
+   * thread, the JSON encoding of thousands of blocks happens on one ordered thread: a second thread could finish a
+   * later snapshot first and let an older state overwrite it in the store.
+   */
   private CompletableFuture<Void> persist() {
     if (closed) return CompletableFuture.completedFuture(null);
-    return store.profile(STATE_ID, STATE_KEY, GSON.toJson(snapshot()));
+    var snapshot = snapshot();
+    return CompletableFuture.supplyAsync(() -> GSON.toJson(snapshot), encoder)
+        .thenCompose(json -> store.profile(STATE_ID, STATE_KEY, json));
   }
 
   /** Saves the plan without placing anything; {@code after} runs once it is stored. An event whose plan cannot be saved is dropped. */
