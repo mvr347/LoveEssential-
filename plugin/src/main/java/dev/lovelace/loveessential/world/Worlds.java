@@ -286,18 +286,27 @@ public final class Worlds implements Listener, AutoCloseable {
     validate(d);
     entry.require(d.name(), d.environment());
     World world = Bukkit.getWorld(d.name());
+    plugin.getLogger().info("[Worlds] Loading world '" + d.name() + "' (alreadyLoaded=" + (world != null) + ", env=" + d.environment() + ")");
     // A world the core already loaded (Soulshale mounts "spawn" as a dimension at start) only needs its options applied;
     // creating a world is the part that must run on the server thread.
     if (world == null) MainThread.require();
     if (world == null) {
-      world =
-          new WorldCreator(d.name())
-              .environment(World.Environment.valueOf(d.environment()))
-              .type(WorldType.valueOf(d.type()))
-              .seed(d.seed())
-              .generateStructures(d.structures())
-              .createWorld();
-      if (world == null) throw new IllegalArgumentException("worlds.load-failed");
+      try {
+        world =
+            new WorldCreator(d.name())
+                .environment(World.Environment.valueOf(d.environment()))
+                .type(WorldType.valueOf(d.type()))
+                .seed(d.seed())
+                .generateStructures(d.structures())
+                .createWorld();
+      } catch (RuntimeException ex) {
+        plugin.getLogger().warning("[Worlds] Failed to create/load world '" + d.name() + "': " + ex.getClass().getSimpleName() + ": " + ex.getMessage());
+        throw ex;
+      }
+      if (world == null) {
+        plugin.getLogger().warning("[Worlds] createWorld() returned null for '" + d.name() + "'");
+        throw new IllegalArgumentException("worlds.load-failed");
+      }
     }
     apply(world, d);
     return world;
@@ -796,15 +805,24 @@ public final class Worlds implements Listener, AutoCloseable {
 
   private void unload(Player p, String name) {
     var w = Bukkit.getWorld(name);
-    if (w == null) throw new IllegalArgumentException("worlds.not-loaded");
-    if (!w.getPlayers().isEmpty() || w.equals(Bukkit.getWorlds().getFirst()))
+    if (w == null) {
+      plugin.getLogger().warning("[Worlds] Cannot unload '" + name + "': not loaded");
+      throw new IllegalArgumentException("worlds.not-loaded");
+    }
+    boolean isDefault = w.equals(Bukkit.getWorlds().getFirst());
+    if (!w.getPlayers().isEmpty() || isDefault) {
+      plugin.getLogger().warning("[Worlds] Cannot unload '" + name + "': players=" + w.getPlayers().size() + ", isDefault=" + isDefault);
       throw new IllegalArgumentException("worlds.cannot-unload");
+    }
     ui.confirm(
         p,
         "worlds.unload-confirm",
         () -> {
-          if (!admin(p) || !w.getPlayers().isEmpty() || !Bukkit.unloadWorld(w, true))
+          boolean ok = admin(p) && w.getPlayers().isEmpty() && Bukkit.unloadWorld(w, true);
+          if (!ok) {
+            plugin.getLogger().warning("[Worlds] unloadWorld('" + name + "', true) failed: admin=" + admin(p) + ", players=" + w.getPlayers().size());
             throw new IllegalArgumentException("worlds.cannot-unload");
+          }
           menu(p, 0);
         },
         () -> edit(p, name),

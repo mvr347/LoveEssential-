@@ -74,12 +74,28 @@ public final class TeleportService {
   public void teleport(Player p, Position destination, Consumer<Boolean> outcome) {
     MainThread.require();
     if (!love.authenticated(p) || love.combat(p)) {
+      plugin.getLogger().warning("[Teleport] Refused " + p.getName() + ": auth=" + love.authenticated(p) + ", combat=" + love.combat(p));
       lang.send(p, "errors.teleport-blocked");
       outcome.accept(false);
       return;
     }
-    var at = destination.location();
+    Location at;
+    try {
+      at = destination.location();
+    } catch (RuntimeException ex) {
+      plugin.getLogger().warning("[Teleport] World not loaded for " + p.getName() + " -> " + destination + ": " + ex.getMessage());
+      lang.send(p, "errors.teleport-blocked");
+      outcome.accept(false);
+      return;
+    }
+    if (at == null || at.getWorld() == null) {
+      plugin.getLogger().warning("[Teleport] World not loaded for " + p.getName() + " -> " + destination);
+      lang.send(p, "errors.teleport-blocked");
+      outcome.accept(false);
+      return;
+    }
     if (!love.territorialAccess(p, at)) {
+      plugin.getLogger().warning("[Teleport] Refused " + p.getName() + " -> " + at.getWorld().getName() + ": territorialAccess=false");
       lang.send(p, "errors.territory");
       outcome.accept(false);
       return;
@@ -87,8 +103,15 @@ public final class TeleportService {
     var attempt = new Attempt(outcome);
     var superseded = pending.put(p.getUniqueId(), attempt);
     if (superseded != null) superseded.outcome().accept(false);
+    int cx = at.getBlockX() >> 4;
+    int cz = at.getBlockZ() >> 4;
     platform
-        .loadChunk(at.getWorld(), at.getBlockX() >> 4, at.getBlockZ() >> 4, false)
+        .loadChunk(at.getWorld(), cx, cz, false)
+        .thenCompose(
+            chunk ->
+                chunk != null
+                    ? CompletableFuture.completedFuture(chunk)
+                    : platform.loadChunk(at.getWorld(), cx, cz, true))
         .whenComplete(
             (chunk, error) ->
                 main.execute(
@@ -105,18 +128,61 @@ public final class TeleportService {
                           || !love.authenticated(p)
                           || love.combat(p)
                           || !love.territorialAccess(p, at)) {
+                        plugin.getLogger().warning(
+                            "[Teleport] Refused "
+                                + p.getName()
+                                + " -> "
+                                + at.getWorld().getName()
+                                + "("
+                                + cx
+                                + ","
+                                + cz
+                                + "): error="
+                                + (error == null ? "null" : error.getClass().getSimpleName() + ":" + error.getMessage())
+                                + ", chunk="
+                                + (chunk != null)
+                                + ", auth="
+                                + love.authenticated(p)
+                                + ", combat="
+                                + love.combat(p));
                         lang.send(p, "errors.teleport-blocked");
                         attempt.outcome().accept(false);
                         return;
                       }
                       Location safe = safe(at);
                       if (safe == null) {
+                        plugin.getLogger().warning(
+                            "[Teleport] Unsafe destination for "
+                                + p.getName()
+                                + " -> "
+                                + at.getWorld().getName()
+                                + "("
+                                + at.getBlockX()
+                                + ","
+                                + at.getBlockY()
+                                + ","
+                                + at.getBlockZ()
+                                + "): ground="
+                                + at.clone().subtract(0, 1, 0).getBlock().getType()
+                                + ", feet="
+                                + at.getBlock().getType()
+                                + ", head="
+                                + at.clone().add(0, 1, 0).getBlock().getType());
                         lang.send(p, "errors.unsafe");
                         attempt.outcome().accept(false);
                         return;
                       }
                       if (!safe.getWorld()
                           .isChunkLoaded(safe.getBlockX() >> 4, safe.getBlockZ() >> 4)) {
+                        plugin.getLogger().warning(
+                            "[Teleport] Refused "
+                                + p.getName()
+                                + " -> "
+                                + safe.getWorld().getName()
+                                + ": chunk not loaded at "
+                                + (safe.getBlockX() >> 4)
+                                + ","
+                                + (safe.getBlockZ() >> 4));
                         lang.send(p, "errors.teleport-blocked");
                         attempt.outcome().accept(false);
                         return;
@@ -132,6 +198,17 @@ public final class TeleportService {
                                           return;
                                         }
                                         if (failure != null || !Boolean.TRUE.equals(ok)) {
+                                          plugin.getLogger().warning(
+                                              "[Teleport] Move failed for "
+                                                  + p.getName()
+                                                  + " -> "
+                                                  + safe.getWorld().getName()
+                                                  + ": ok="
+                                                  + ok
+                                                  + ", failure="
+                                                  + (failure == null
+                                                      ? "null"
+                                                      : failure.getClass().getSimpleName() + ":" + failure.getMessage()));
                                           lang.send(p, "errors.teleport-blocked");
                                           attempt.outcome().accept(false);
                                           return;
