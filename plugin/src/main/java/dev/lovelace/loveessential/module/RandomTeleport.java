@@ -43,6 +43,9 @@ public final class RandomTeleport implements Listener, AutoCloseable {
   /** A standing spot: the feet block at {@code (x, y, z)}. */
   record Point(UUID world, int x, int y, int z) {}
 
+  /** A chunk to generate ahead of an arrival, so the player does not trigger the generation. */
+  record WarmChunk(UUID world, int x, int z) {}
+
   /** The per-world settings, read from config each time they are needed. */
   record Settings(
       boolean centerOnBorder,
@@ -76,6 +79,11 @@ public final class RandomTeleport implements Listener, AutoCloseable {
   private final Map<UUID, Long> invulnerableUntil = new HashMap<>();
   private final Map<String, ArrayDeque<Point>> queues = new HashMap<>();
   private final Random random = new Random();
+  /**
+   * Chunks around prepared points, generated a few per tick before anyone arrives. Without it the
+   * server generates the whole view-distance area at the moment of arrival, which is the lag after /rtp.
+   */
+  private final ArrayDeque<WarmChunk> warmQueue = new ArrayDeque<>();
   /** Replaced in tests: the mock server leaves async chunk loads and async moves unimplemented. */
   private TeleportPlatform platform = TeleportPlatform.PAPER;
   private boolean probing;
@@ -119,6 +127,7 @@ public final class RandomTeleport implements Listener, AutoCloseable {
   public void clearQueue() {
     generation++;
     queues.clear();
+    warmQueue.clear();
   }
 
   // ------------------------------------------------------------------ command
@@ -208,6 +217,7 @@ public final class RandomTeleport implements Listener, AutoCloseable {
     session.point = point;
     session.start = p.getLocation();
     session.warming = true;
+    warm(point, true);
     // /lea bypass lifts the warmup too (owner, 2026-12-12: the bypass did nothing visible on /rtp): the move happens on the next tick.
     int warmup = Bypass.active(p) ? 0 : warmupSeconds();
     session.due = ticks + (long) warmup * TICKS_PER_SECOND;
@@ -273,6 +283,7 @@ public final class RandomTeleport implements Listener, AutoCloseable {
     ticks++;
     if (!enabled()) {
       sessions.clear();
+      warmQueue.clear();
       return;
     }
     for (var entry : List.copyOf(sessions.entrySet())) {
@@ -295,8 +306,52 @@ public final class RandomTeleport implements Listener, AutoCloseable {
         p.sendActionBar(lang.render("rtp.warming", Map.of("seconds", Integer.toString(seconds))));
       }
     }
+    drainWarm();
     int interval = Math.max(1, plugin.getConfig().getInt("rtp.queue.interval-ticks", 20));
     if (ticks % interval == 0 && !probing) fillOne();
+  }
+
+  /**
+   * Queues the chunks around {@code point}, nearest first. A point a player is already waiting for
+   * goes to the front of the queue; points of the background queue go to the back.
+   */
+  private void warm(Point point, boolean urgent) {
+    int radius = Math.max(0, Math.min(8, plugin.getConfig().getInt("rtp.warm.radius", 3)));
+    int limit = Math.max(0, plugin.getConfig().getInt("rtp.warm.queue-limit", 400));
+    if (radius == 0 || limit == 0) return;
+    int cx = point.x() >> 4, cz = point.z() >> 4;
+    var around = new ArrayList<WarmChunk>((2 * radius + 1) * (2 * radius + 1));
+    for (int dx = -radius; dx <= radius; dx++)
+      for (int dz = -radius; dz <= radius; dz++)
+        around.add(new WarmChunk(point.world(), cx + dx, cz + dz));
+    // Nearest first: the chunks under the player matter before the edge of the view distance does.
+    around.sort(
+        Comparator.comparingInt(c -> (c.x() - cx) * (c.x() - cx) + (c.z() - cz) * (c.z() - cz)));
+    if (urgent) {
+      for (int i = around.size() - 1; i >= 0; i--) warmQueue.addFirst(around.get(i));
+    } else {
+      for (var chunk : around) {
+        if (warmQueue.size() >= limit) break;
+        warmQueue.addLast(chunk);
+      }
+    }
+    while (warmQueue.size() > limit + around.size()) warmQueue.pollLast();
+  }
+
+  /** A few asynchronous generations per tick: the server thread only starts them. */
+  private void drainWarm() {
+    int budget = Math.max(0, plugin.getConfig().getInt("rtp.warm.per-tick", 2));
+    WarmChunk chunk;
+    while (budget-- > 0 && (chunk = warmQueue.poll()) != null) {
+      World world = Bukkit.getWorld(chunk.world());
+      if (world == null) continue;
+      try {
+        platform.loadChunk(world, chunk.x(), chunk.z(), true);
+      } catch (RuntimeException e) {
+        if (!warnedLoad) plugin.getLogger().warning("RTP chunk warm-up failed: " + e);
+        warnedLoad = true;
+      }
+    }
   }
 
   /** Adds at most one point per interval, to the next world whose queue is not full. */
@@ -323,8 +378,10 @@ public final class RandomTeleport implements Listener, AutoCloseable {
                         if (point == null || started != generation) return;
                         var target =
                             queues.computeIfAbsent(world.getName(), n -> new ArrayDeque<>());
-                        if (target.size() < plugin.getConfig().getInt("rtp.queue.size", 10))
+                        if (target.size() < plugin.getConfig().getInt("rtp.queue.size", 10)) {
                           target.add(point);
+                          warm(point, false);
+                        }
                       }));
       return;
     }
@@ -384,10 +441,16 @@ public final class RandomTeleport implements Listener, AutoCloseable {
 
   /** Loads the chunk asynchronously, then judges the column on the server thread. */
   private CompletableFuture<Point> probe(World world, Settings settings, int x, int z) {
+    return probe(world, settings, x, z, true);
+  }
+
+  /** {@code generate=false} only reads an existing chunk: the answer is null for one never generated. */
+  private CompletableFuture<Point> probe(
+      World world, Settings settings, int x, int z, boolean generate) {
     var result = new CompletableFuture<Point>();
     CompletableFuture<Chunk> loading;
     try {
-      loading = platform.loadChunk(world, x >> 4, z >> 4, true);
+      loading = platform.loadChunk(world, x >> 4, z >> 4, generate);
     } catch (RuntimeException e) {
       // A failing load must not break the tick that started it: the column is simply skipped.
       if (!warnedLoad) plugin.getLogger().warning("RTP chunk load failed: " + e);
@@ -464,7 +527,14 @@ public final class RandomTeleport implements Listener, AutoCloseable {
       lang.send(p, "rtp.no-funds", Map.of("amount", Long.toString(cost)));
       return;
     }
-    probe(world, settings, point.x(), point.z())
+    // The point was probed (and its chunk generated) when it was found, so the check before the move
+    // only reads the chunk. A chunk that is gone, or a point that went bad, falls back to a full probe.
+    probe(world, settings, point.x(), point.z(), false)
+        .thenCompose(
+            fresh ->
+                fresh != null
+                    ? CompletableFuture.completedFuture(fresh)
+                    : probe(world, settings, point.x(), point.z(), true))
         .whenComplete((fresh, error) -> main.execute(() -> move(p, fresh, cost)));
   }
 

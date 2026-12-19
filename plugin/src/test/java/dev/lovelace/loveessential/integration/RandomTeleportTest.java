@@ -494,6 +494,84 @@ class RandomTeleportTest {
   }
 
   @Test
+  void chunksAroundAPreparedPointAreGeneratedBeforeAnyoneArrives() throws Exception {
+    setConfig("warm.radius", 1);
+    setConfig("warm.per-tick", 4);
+    var generated = java.util.Collections.synchronizedSet(new HashSet<String>());
+    var base = platform();
+    setField(
+        rtp(),
+        "platform",
+        new TeleportPlatform() {
+          @Override
+          public CompletableFuture<Chunk> loadChunk(World w, int x, int z, boolean generate) {
+            if (generate) generated.add(x + "," + z);
+            return base.loadChunk(w, x, z, generate);
+          }
+
+          @Override
+          public boolean standable(Location at) {
+            return base.standable(at);
+          }
+
+          @Override
+          public CompletableFuture<Boolean> move(Player player, Location to) {
+            return base.move(player, to);
+          }
+        });
+    rtp().clearQueue();
+    generated.clear();
+    waitFor(() -> queued("world") >= 1);
+    var queue = (Collection<?>) ((Map<?, ?>) state("queues")).get("world");
+    Object point = queue.iterator().next();
+    var xm = point.getClass().getDeclaredMethod("x");
+    var zm = point.getClass().getDeclaredMethod("z");
+    xm.setAccessible(true);
+    zm.setAccessible(true);
+    int cx = ((Integer) xm.invoke(point)) >> 4, cz = ((Integer) zm.invoke(point)) >> 4;
+    // the whole 3x3 area around the point is requested, not only the probed chunk
+    waitFor(
+        () -> {
+          for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+              if (!generated.contains((cx + dx) + "," + (cz + dz))) return false;
+          return true;
+        });
+  }
+
+  @Test
+  void warmUpCanBeSwitchedOff() throws Exception {
+    setConfig("warm.radius", 0);
+    var generated = java.util.Collections.synchronizedSet(new HashSet<String>());
+    var base = platform();
+    setField(
+        rtp(),
+        "platform",
+        new TeleportPlatform() {
+          @Override
+          public CompletableFuture<Chunk> loadChunk(World w, int x, int z, boolean generate) {
+            generated.add(x + "," + z);
+            return base.loadChunk(w, x, z, generate);
+          }
+
+          @Override
+          public boolean standable(Location at) {
+            return base.standable(at);
+          }
+
+          @Override
+          public CompletableFuture<Boolean> move(Player player, Location to) {
+            return base.move(player, to);
+          }
+        });
+    rtp().clearQueue();
+    generated.clear();
+    waitFor(() -> queued("world") >= 3);
+    // only the probes themselves load chunks: at most one per queued point plus failed attempts
+    assertTrue(generated.size() < 9 * 3, "no extra chunks were requested: " + generated.size());
+  }
+
+  @Test
   void aWorldWithoutAnEntryUsesTheDefaultWorldBlock() throws Exception {
     server.addSimpleWorld("spawn");
     var settings = RandomTeleport.class.getDeclaredMethod("settings", String.class);
