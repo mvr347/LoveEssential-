@@ -1774,7 +1774,7 @@ public final class Waystones implements Listener, AutoCloseable {
                       seen.put(p.getUniqueId(), set);
                       plugin
                           .getLogger()
-                          .info(
+                          .fine(
                               "[Waystones] loadSeen "
                                   + p.getName()
                                   + " ("
@@ -1791,7 +1791,7 @@ public final class Waystones implements Listener, AutoCloseable {
     if (set == null || !set.add(n.id())) return false;
     plugin
         .getLogger()
-        .info(
+        .fine(
             "[Waystones] discover "
                 + p.getName()
                 + " -> #"
@@ -2551,7 +2551,7 @@ public final class Waystones implements Listener, AutoCloseable {
       models.put(n.id(), entities);
       plugin
           .getLogger()
-          .info(
+          .fine(
               "[Waystones] spawn #"
                   + n.id()
                   + " ("
@@ -2607,7 +2607,7 @@ public final class Waystones implements Listener, AutoCloseable {
       if (e.getRightClicked() instanceof Interaction && e.getHand() == EquipmentSlot.HAND)
         plugin
             .getLogger()
-            .warning(
+            .fine(
                 "[Waystones] Interaction click without PDC key! player="
                     + e.getPlayer().getName()
                     + " entity="
@@ -2622,7 +2622,7 @@ public final class Waystones implements Listener, AutoCloseable {
     String openedStr = doc == null ? "missing" : Boolean.toString(opened(e.getPlayer(), doc.value()));
     plugin
         .getLogger()
-        .info(
+        .fine(
             "[Waystones] interact player="
                 + e.getPlayer().getName()
                 + " stone=#"
@@ -2634,7 +2634,7 @@ public final class Waystones implements Listener, AutoCloseable {
     } catch (IllegalArgumentException failure) {
       plugin
           .getLogger()
-          .info(
+          .fine(
               "[Waystones] use failed for "
                   + e.getPlayer().getName()
                   + " stone=#"
