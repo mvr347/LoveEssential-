@@ -21,6 +21,7 @@ import org.bukkit.event.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
+import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
@@ -692,6 +693,9 @@ public final class Waystones implements Listener, AutoCloseable {
 
   public void start() {
     Bukkit.getPluginManager().registerEvents(this, plugin);
+    for (var w : Bukkit.getWorlds()) {
+      for (var c : w.getLoadedChunks()) sweepOrphanModels(c);
+    }
     for (var p : Bukkit.getOnlinePlayers()) loadPlayer(p);
     task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
   }
@@ -2419,6 +2423,7 @@ public final class Waystones implements Listener, AutoCloseable {
   private void spawn(Waystone n) {
     var entities = new ArrayList<Entity>();
     var at = n.anchor().location();
+    sweepOrphanModels(at.getChunk());
     var profile = profileFor(n);
     var origin = profile.model(at);
     float scale = (float) profile.effective();
@@ -2569,6 +2574,29 @@ public final class Waystones implements Listener, AutoCloseable {
     lockedLabels.remove(id);
     var list = models.remove(id);
     if (list != null) list.forEach(Entity::remove);
+  }
+
+  private boolean isTrackedModelEntity(UUID uid) {
+    for (var list : models.values()) {
+      for (var e : list) {
+        if (e.getUniqueId().equals(uid)) return true;
+      }
+    }
+    return false;
+  }
+
+  private void sweepOrphanModels(Chunk chunk) {
+    for (Entity e : chunk.getEntities()) {
+      if (e.getPersistentDataContainer().has(key, PersistentDataType.STRING)
+          && !isTrackedModelEntity(e.getUniqueId())) {
+        e.remove();
+      }
+    }
+  }
+
+  @EventHandler
+  public void onChunkLoad(ChunkLoadEvent e) {
+    sweepOrphanModels(e.getChunk());
   }
 
   @EventHandler

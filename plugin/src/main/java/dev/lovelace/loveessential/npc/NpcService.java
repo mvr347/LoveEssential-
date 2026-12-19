@@ -18,6 +18,7 @@ import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.player.*;
+import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.PersistentDataType;
@@ -274,6 +275,9 @@ public final class NpcService implements Listener, AutoCloseable {
     if (task != null) task.cancel();
     HandlerList.unregisterAll(this);
     Bukkit.getPluginManager().registerEvents(this, plugin);
+    for (var w : Bukkit.getWorlds()) {
+      for (var c : w.getLoadedChunks()) sweepOrphans(c);
+    }
     task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
   }
 
@@ -576,6 +580,7 @@ public final class NpcService implements Listener, AutoCloseable {
       spawnFailures.put(n.id(), tick + 40);
       return null;
     }
+    sweepOrphans(at.getChunk());
     var entity =
         at.getWorld()
             .spawnEntity(
@@ -1492,6 +1497,34 @@ public final class NpcService implements Listener, AutoCloseable {
   @EventHandler
   public void target(EntityTargetEvent e) {
     if (identify(e.getEntity()).isPresent()) e.setCancelled(true);
+  }
+
+  private boolean isTrackedEntity(Entity e) {
+    UUID uid = e.getUniqueId();
+    for (var l : live.values()) {
+      if (l.entity.getUniqueId().equals(uid)) return true;
+    }
+    for (var p : placed.values()) {
+      if (p.seat() != null && p.seat().getUniqueId().equals(uid)) return true;
+    }
+    return false;
+  }
+
+  private void sweepOrphans(Chunk chunk) {
+    for (Entity e : chunk.getEntities()) {
+      if (identify(e).isPresent() && !isTrackedEntity(e)) {
+        Entity vehicle = e.getVehicle();
+        e.remove();
+        if (vehicle instanceof ArmorStand stand && stand.isMarker() && stand.getPassengers().isEmpty()) {
+          stand.remove();
+        }
+      }
+    }
+  }
+
+  @EventHandler
+  public void chunkLoad(ChunkLoadEvent e) {
+    sweepOrphans(e.getChunk());
   }
 
   @EventHandler
