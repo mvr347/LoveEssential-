@@ -1768,6 +1768,15 @@ public final class Waystones implements Listener, AutoCloseable {
                             for (String id : csv.split(",")) if (!id.isBlank()) set.add(id.trim());
                           });
                       seen.put(p.getUniqueId(), set);
+                      plugin
+                          .getLogger()
+                          .info(
+                              "[Waystones] loadSeen "
+                                  + p.getName()
+                                  + " ("
+                                  + p.getUniqueId()
+                                  + "): "
+                                  + set);
                       refreshLabels(p);
                     }));
   }
@@ -1776,6 +1785,18 @@ public final class Waystones implements Listener, AutoCloseable {
   private boolean discover(Player p, Waystone n) {
     var set = seen.get(p.getUniqueId());
     if (set == null || !set.add(n.id())) return false;
+    plugin
+        .getLogger()
+        .info(
+            "[Waystones] discover "
+                + p.getName()
+                + " -> #"
+                + n.id()
+                + " ("
+                + n.name()
+                + ", mode="
+                + modeOf(n)
+                + ")");
     persistSeen(p.getUniqueId(), set);
     lang.send(p, "waystones.discovered", Map.of("name", n.name()));
     p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, .6f, 1.5f);
@@ -2523,6 +2544,17 @@ public final class Waystones implements Listener, AutoCloseable {
           },
           n.id());
       models.put(n.id(), entities);
+      plugin
+          .getLogger()
+          .info(
+              "[Waystones] spawn #"
+                  + n.id()
+                  + " ("
+                  + n.name()
+                  + ", mode="
+                  + modeOf(n)
+                  + ") entities="
+                  + entities.size());
       for (var player : Bukkit.getOnlinePlayers()) updateLabels(player, n.id());
     } catch (RuntimeException e) {
       entities.forEach(Entity::remove);
@@ -2543,12 +2575,44 @@ public final class Waystones implements Listener, AutoCloseable {
   public void interact(PlayerInteractEntityEvent e) {
     String id =
         e.getRightClicked().getPersistentDataContainer().get(key, PersistentDataType.STRING);
-    if (id == null) return;
+    if (id == null) {
+      if (e.getRightClicked() instanceof Interaction && e.getHand() == EquipmentSlot.HAND)
+        plugin
+            .getLogger()
+            .warning(
+                "[Waystones] Interaction click without PDC key! player="
+                    + e.getPlayer().getName()
+                    + " entity="
+                    + e.getRightClicked().getUniqueId()
+                    + " at="
+                    + e.getRightClicked().getLocation());
+      return;
+    }
     e.setCancelled(true);
     if (e.getHand() != EquipmentSlot.HAND) return;
+    var doc = nodes.get(id);
+    String openedStr = doc == null ? "missing" : Boolean.toString(opened(e.getPlayer(), doc.value()));
+    plugin
+        .getLogger()
+        .info(
+            "[Waystones] interact player="
+                + e.getPlayer().getName()
+                + " stone=#"
+                + id
+                + " opened="
+                + openedStr);
     try {
       use(e.getPlayer(), id);
     } catch (IllegalArgumentException failure) {
+      plugin
+          .getLogger()
+          .info(
+              "[Waystones] use failed for "
+                  + e.getPlayer().getName()
+                  + " stone=#"
+                  + id
+                  + ": "
+                  + failure.getMessage());
       lang.send(e.getPlayer(), failure.getMessage());
     }
   }
