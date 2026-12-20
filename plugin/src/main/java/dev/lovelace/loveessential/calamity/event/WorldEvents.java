@@ -162,6 +162,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     /** Columns already dug, {@code (x << 32) ^ z}, so growth never digs one twice. */
     final Set<Long> columns = new HashSet<>();
     org.bukkit.block.data.BlockData floorData;
+    /** The block of the whole bottom of the pit: the same as the heart, so the core is no longer the only different block. */
+    org.bukkit.block.data.BlockData bottomData;
     CompletableFuture<?> holo = CompletableFuture.completedFuture(null);
 
     Rift(String id, Flavour f, World w, int x, int y, int z, Random r) {
@@ -696,7 +698,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
           m.body.add(new int[] {b.getX(), b.getY(), b.getZ()});
         }
     m.coreX = cx;
-    m.coreY = bcy + br;
+    // 2026-12-20 (owner): the core lies INSIDE the meteorite, in the middle of the ball, and glows by pulses (see meteorFx).
+    m.coreY = bcy;
     m.coreZ = cz;
     var core = w.getBlockAt(m.coreX, m.coreY, m.coreZ);
     if (!removable(core)) return null;
@@ -736,6 +739,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     r.mega = mega;
     r.baseY = t0;
     r.floorData = floor;
+    r.bottomData = bottomData(e);
     int seed = random.nextInt();
     r.seed = seed;
     int wide = mega ? 6 : 3;
@@ -867,7 +871,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     int t = top(w, x, z);
     if (Math.abs(t - baseY) > 3 || !diggable(w, x, t, z, d) || !solidFloor(w, x, t - d, z) || nearLiquid(w, x, t, z, d)) return false;
     for (int dy = 0; dy < d; dy++) r.ledger.plan(w.getBlockAt(x, t - dy, z), Material.AIR.createBlockData());
-    r.ledger.plan(w.getBlockAt(x, t - d, z), r.floorData);
+    r.ledger.plan(w.getBlockAt(x, t - d, z), r.bottomData);
     clearAbove(w.getBlockAt(x, t + 1, z), r.ledger);
     // {x, lowest air y, z, surface y}: the floor is at [1] - 1 and the open pit spans [1]..[3].
     r.cells.add(new int[] {x, t - d + 1, z, t});
@@ -890,6 +894,15 @@ public final class WorldEvents implements Listener, AutoCloseable {
   private long minutes(EventSettings e, String path, int lo, int hi) {
     double min = e.d(path + "-min", lo), max = Math.max(min, e.d(path + "-max", hi));
     return Math.round((min + random.nextDouble() * (max - min)) * 60_000);
+  }
+
+  /**
+   * 2026-12-20 (owner): only the core in the middle of a rift looked different, the rest of the bottom was plain blackstone. The whole
+   * bottom is now made of the heart's block ({@code rift.heart-material}), the walls keep the scorch palette. No ItemsAdder involved.
+   */
+  private org.bukkit.block.data.BlockData bottomData(EventSettings e) {
+    var m = Material.matchMaterial(e.s("rift.heart-material", "MAGMA_BLOCK"));
+    return (m != null && m.isBlock() ? m : Material.MAGMA_BLOCK).createBlockData();
   }
 
   private org.bukkit.block.data.BlockData floorData(EventSettings e) {
@@ -925,8 +938,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
 
   private void meteorFx(Meteor m) {
     if (!m.impacted || m.stage == MeteorStage.INCOMING || m.stage == MeteorStage.FALLING) return;
-    var centre = new Location(m.world, m.coreX + 0.5, m.coreY - m.bodyR + 0.5, m.coreZ + 0.5);
-    var core = new Location(m.world, m.coreX + 0.5, m.coreY + 0.5, m.coreZ + 0.5);
+    var centre = new Location(m.world, m.coreX + 0.5, m.coreY + 0.5, m.coreZ + 0.5);
+    var core = new Location(m.world, m.coreX + 0.5, m.coreY + m.bodyR + 0.5, m.coreZ + 0.5); // above the top of the ball: beam and smoke start there
+    // The core glows in pulses and goes dark again: two seconds on, three off. Everything that shows where it is follows the pulse.
+    boolean glow = EventRules.corePulse(m.age);
     boolean hot = m.stage == MeteorStage.HOT && m.cooledAge < 0;
     if (hot) {
       double k = (m.mega ? 1.7 : 1.0) * (1 + 0.35 * m.megaPhase);
@@ -944,13 +959,15 @@ public final class WorldEvents implements Listener, AutoCloseable {
       volume(core.clone().add(0, 1.5, 0), Particle.SMOKE, 6, 0.5, 1.5, 0.5, 0.02);
     }
     // A beam over the core, so it can be found from afar; gone once its loot has been taken.
-    if (m.cooledAge < 0 || !m.lootGiven)
-      for (int h = 2; h <= 12; h += 2) volume(core.clone().add(0, h, 0), hot ? Particle.FLAME : Particle.END_ROD, 1, 0.12, 0.2, 0.12, 0.01);
+    if (glow && (m.cooledAge < 0 || !m.lootGiven)) {
+      for (int h = 0; h <= 10; h += 2) volume(core.clone().add(0, h, 0), hot ? Particle.FLAME : Particle.END_ROD, 1, 0.12, 0.2, 0.12, 0.01);
+      volume(centre, hot ? Particle.LAVA : Particle.END_ROD, 3, 0.9, 0.9, 0.9, 0.02);
+    }
     if (fxTick % 5 == 0) {
       var coreBlock = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
-      if (coreBlock.getType().isAir()) removeMarker(m);
+      if (coreBlock.getType().isAir() || !glow) removeMarker(m);
       else refreshMarker(m, coreBlock.getLocation(), coreBlock.getBlockData(), m.cooledAge >= 0 ? Color.LIME : Color.ORANGE);
-      refreshLabel(m, new Location(m.world, m.coreX + 0.5, m.coreY + 3.2, m.coreZ + 0.5), meteorLabel(m));
+      refreshLabel(m, new Location(m.world, m.coreX + 0.5, m.coreY + m.bodyR + 3.2, m.coreZ + 0.5), meteorLabel(m));
     }
   }
 
@@ -1327,13 +1344,15 @@ public final class WorldEvents implements Listener, AutoCloseable {
             // 2026-12-15 (owner): more particles the closer it gets, spread over the size of the ball, with a smoky tail behind it.
             double size = Math.max(1.0, m.bodyR * (0.35 + 0.65 * t));
             int dense = Math.min(110, (int) Math.round((m.mega ? 2.2 : 1.4) * (12 + 110 * t * t)));
-            volume(at, Particle.FLAME, dense, size * 0.6, size * 0.6, size * 0.6, 0.03);
-            volume(at, Particle.LARGE_SMOKE, dense / 2, size * 0.7, size * 0.7, size * 0.7, 0.02);
-            volume(at, Particle.LAVA, 2 + (int) (6 * t), size * 0.5, size * 0.5, size * 0.5, 0);
-            if (i % 2 == 0) volume(at, Particle.EXPLOSION, 1, size * 0.5, size * 0.5, size * 0.5, 0);
+            // 2026-12-20 (owner): other particles for the falling meteorite. A cold blue-white comet instead of the orange fireball:
+            // soul fire and end-rod glow in the head, electric sparks around it, an ashy tail that thickens towards the ground.
+            volume(at, Particle.SOUL_FIRE_FLAME, dense, size * 0.6, size * 0.6, size * 0.6, 0.03);
+            volume(at, Particle.END_ROD, dense / 3, size * 0.7, size * 0.7, size * 0.7, 0.04);
+            volume(at, Particle.ELECTRIC_SPARK, 4 + (int) (14 * t), size * 0.8, size * 0.8, size * 0.8, 0.5);
             for (int tail = 1; tail <= 4; tail++) {
               var back = at.clone().add(sx * 0.04 * tail, 4.0 * tail, sz * 0.04 * tail);
-              volume(back, Particle.CAMPFIRE_COSY_SMOKE, 3 + (int) (6 * t), size * 0.5, 0.4, size * 0.5, 0.02);
+              volume(back, Particle.ASH, 8 + (int) (16 * t), size * 0.5, 0.4, size * 0.5, 0.02);
+              volume(back, Particle.SOUL_FIRE_FLAME, 1 + (int) (3 * t), size * 0.3, 0.3, size * 0.3, 0.01);
             }
             if (i == 1 && m.flavour == Flavour.LOUD) sound(target, Sound.ENTITY_BLAZE_SHOOT, 3f, 0.5f);
             if (m.flavour == Flavour.LOUD && i % 6 == 0) sound(at, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 3f, 0.5f);
@@ -2970,6 +2989,210 @@ public final class WorldEvents implements Listener, AutoCloseable {
   }
 
 
+  // ---------------------------------------------------------------- meteor compass (2026-12-20, owner)
+
+  /**
+   * An item that finds quiet meteorites. Charged by a scrap of ancient debris (netherite scrap, the loot of a cooled meteorite) held in the
+   * off hand: sneak + right click. A right click spends one charge, names the side of the world and a rounded distance of the nearest quiet
+   * meteorite nobody has found yet, draws a beam of particles that way and, on a vanilla compass, turns its needle to the (blurred) place.
+   * With {@code meteor-compass.itemsadder-id} set the item is a custom ItemsAdder one; the charge lives in its PDC either way.
+   */
+  private NamespacedKey compassKey() {
+    return new NamespacedKey(plugin, "meteor_compass");
+  }
+
+  private NamespacedKey compassChargeKey() {
+    return new NamespacedKey(plugin, "meteor_compass_charge");
+  }
+
+  private boolean isCompass(ItemStack item) {
+    return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(compassKey(), PersistentDataType.BYTE);
+  }
+
+  private int compassCharge(ItemStack item) {
+    var value = item.getItemMeta().getPersistentDataContainer().get(compassChargeKey(), PersistentDataType.INTEGER);
+    return value == null ? 0 : Math.max(0, value);
+  }
+
+  private int compassMax() {
+    return Math.clamp(cfg().i("meteor-compass.max-charges", 5), 1, 20);
+  }
+
+  /** Writes the charge into the item (its PDC and its lore); the rest of the item stays as it is. */
+  private void compassWrite(ItemStack item, int charge) {
+    var meta = item.getItemMeta();
+    int max = compassMax();
+    meta.getPersistentDataContainer().set(compassChargeKey(), PersistentDataType.INTEGER, charge);
+    var none = net.kyori.adventure.text.format.TextDecoration.ITALIC;
+    meta.lore(List.of(
+        lang.render("calamity.compass-lore-find", Map.of()).decoration(none, false),
+        lang.render("calamity.compass-lore-charge",
+            Map.of("bar", MeteorCompass.bar(charge, max), "charge", Integer.toString(charge), "max", Integer.toString(max))).decoration(none, false),
+        lang.render("calamity.compass-lore-how", Map.of("item", compassFuel().name())).decoration(none, false)));
+    item.setItemMeta(meta);
+  }
+
+  private Material compassFuel() {
+    var m = Material.matchMaterial(cfg().s("meteor-compass.charge-material", "NETHERITE_SCRAP"));
+    return m != null && m.isItem() ? m : Material.NETHERITE_SCRAP;
+  }
+
+  /** A new compass with {@code charge} charges. */
+  public ItemStack compass(int charge) {
+    ItemStack item = null;
+    String custom = cfg().s("meteor-compass.itemsadder-id", "");
+    if (!custom.isBlank() && CustomBlocks.available()) {
+      try {
+        var type = Class.forName("dev.lone.itemsadder.api.CustomStack");
+        Object stack = type.getMethod("getInstance", String.class).invoke(null, custom);
+        if (stack != null) item = (ItemStack) type.getMethod("getItemStack").invoke(stack);
+      } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        item = null; // The id or the API is not there: the vanilla compass below.
+      }
+    }
+    if (item == null) item = new ItemStack(Material.COMPASS);
+    var meta = item.getItemMeta();
+    if (custom.isBlank() || !meta.hasDisplayName())
+      meta.displayName(lang.render("calamity.compass-name", Map.of()).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+    meta.getPersistentDataContainer().set(compassKey(), PersistentDataType.BYTE, (byte) 1);
+    item.setItemMeta(meta);
+    compassWrite(item, Math.clamp(charge, 0, compassMax()));
+    return item;
+  }
+
+  /** {@code compass give <player> [charge]}: admin issue; the item is also what the owner sells or crafts later. */
+  private void compassCommand(CommandSender sender, String[] args) {
+    if (args.length < 3 || !args[1].equalsIgnoreCase("give")) throw new IllegalArgumentException("calamity.usage-events");
+    var target = Bukkit.getPlayerExact(args[2]);
+    if (target == null) throw new IllegalArgumentException("calamity.player-offline");
+    int charge = 0;
+    if (args.length > 3) {
+      try {
+        charge = Integer.parseInt(args[3]);
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("calamity.usage-events");
+      }
+    }
+    target.getInventory().addItem(compass(charge)).values().forEach(left -> target.getWorld().dropItemNaturally(target.getLocation(), left));
+    lang.send(target, "calamity.compass-given");
+    lang.send(sender, "calamity.compass-sent", Map.of("player", target.getName()));
+  }
+
+  /** Sneak + right click charges with the fuel of the off hand; right click uses a charge. */
+  @EventHandler(priority = EventPriority.HIGH)
+  public void compassClick(PlayerInteractEvent event) {
+    if (closed || event.getHand() != EquipmentSlot.HAND || !cfg().b("meteor-compass.enabled", true)) return;
+    var action = event.getAction();
+    if (action != org.bukkit.event.block.Action.RIGHT_CLICK_AIR && action != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
+    var p = event.getPlayer();
+    var item = p.getInventory().getItemInMainHand();
+    if (!isCompass(item)) return;
+    event.setCancelled(true);
+    if (p.hasCooldown(item)) return;
+    int charge = compassCharge(item);
+    if (p.isSneaking()) compassCharge(p, item, charge);
+    else compassUse(p, item, charge);
+  }
+
+  private void compassCharge(Player p, ItemStack item, int charge) {
+    int max = compassMax(), per = Math.clamp(cfg().i("meteor-compass.charges-per-scrap", 1), 1, 5);
+    var off = p.getInventory().getItemInOffHand();
+    if (charge >= max) {
+      lang.send(p, "calamity.compass-full");
+      return;
+    }
+    if (off.getType() != compassFuel() || off.getAmount() <= 0) {
+      lang.send(p, "calamity.compass-no-fuel", Map.of("item", compassFuel().name()));
+      return;
+    }
+    int add = MeteorCompass.added(charge, off.getAmount(), per, max);
+    off.setAmount(off.getAmount() - MeteorCompass.scrapFor(add, per));
+    p.getInventory().setItemInOffHand(off.getAmount() <= 0 ? null : off);
+    compassWrite(item, charge + add);
+    p.getInventory().setItemInMainHand(item);
+    p.getWorld().playSound(p.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.7f, 1.4f);
+    p.spawnParticle(Particle.REVERSE_PORTAL, p.getLocation().add(0, 1.2, 0), 30, 0.4, 0.5, 0.4, 0.1);
+    p.setCooldown(item, 10);
+    lang.send(p, "calamity.compass-charged", Map.of("charge", Integer.toString(charge + add), "max", Integer.toString(max)));
+  }
+
+  /** The nearest quiet meteorite of the player's world that nobody found, within the compass range. */
+  private Optional<Meteor> compassTarget(Player p) {
+    double range = Math.clamp(cfg().i("meteor-compass.range", 1500), 100, 10_000), best = range * range;
+    Meteor nearest = null;
+    for (Meteor m : meteors) {
+      if (m.flavour != Flavour.QUIET || m.found || m.stage == EventRules.MeteorStage.ENDING || !m.world.equals(p.getWorld())) continue;
+      double dx = m.x - p.getLocation().getX(), dz = m.z - p.getLocation().getZ(), sq = dx * dx + dz * dz;
+      if (sq < best) {
+        best = sq;
+        nearest = m;
+      }
+    }
+    return Optional.ofNullable(nearest);
+  }
+
+  private void compassUse(Player p, ItemStack item, int charge) {
+    if (charge <= 0) {
+      lang.send(p, "calamity.compass-empty", Map.of("item", compassFuel().name()));
+      return;
+    }
+    var target = compassTarget(p);
+    p.setCooldown(item, Math.clamp(cfg().i("meteor-compass.cooldown-seconds", 20), 1, 600) * 20);
+    if (target.isEmpty()) { // Nothing to find: the charge stays.
+      p.getWorld().playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 0.6f);
+      lang.send(p, "calamity.compass-calm");
+      return;
+    }
+    var m = target.get();
+    int grid = Math.clamp(cfg().i("meteor-compass.grid", 60), 10, 500);
+    double ax = EventRules.approximate(m.x, grid, m.offX), az = EventRules.approximate(m.z, grid, m.offZ);
+    double dx = ax - p.getLocation().getX(), dz = az - p.getLocation().getZ(), distance = Math.hypot(dx, dz);
+    compassWrite(item, charge - 1);
+    if (item.getType() == Material.COMPASS && item.getItemMeta() instanceof org.bukkit.inventory.meta.CompassMeta meta) {
+      meta.setLodestone(new Location(p.getWorld(), ax, p.getLocation().getY(), az));
+      meta.setLodestoneTracked(false);
+      item.setItemMeta(meta);
+    }
+    p.getInventory().setItemInMainHand(item);
+    if (distance < grid) lang.send(p, "calamity.compass-near", Map.of("radius", Integer.toString(grid)));
+    else
+      lang.send(p, "calamity.compass-found", Map.of("side", MeteorCompass.side(dx, dz),
+          "distance", Integer.toString(MeteorCompass.roundedDistance(distance, Math.max(10, grid / 3))), "left", Integer.toString(charge - 1)));
+    compassShow(p, dx, dz);
+  }
+
+  /** A ring that spreads from the player and a beam of light that shoots towards the meteorite; seen only by the one who used it. */
+  private void compassShow(Player p, double dx, double dz) {
+    double length = Math.hypot(dx, dz);
+    if (length < 1) return;
+    final double ux = dx / length, uz = dz / length;
+    final var base = p.getLocation().clone();
+    p.getWorld().playSound(base, Sound.ITEM_LODESTONE_COMPASS_LOCK, 1f, 0.8f);
+    p.getWorld().playSound(base, Sound.BLOCK_BEACON_POWER_SELECT, 0.6f, 1.6f);
+    new org.bukkit.scheduler.BukkitRunnable() {
+      int i;
+
+      @Override
+      public void run() {
+        if (!p.isOnline() || closed || ++i > 16) {
+          cancel();
+          return;
+        }
+        var origin = p.getLocation().add(0, 1.0, 0);
+        double ring = 0.6 + i * 0.28;
+        for (int k = 0; k < 28; k++) {
+          double a = k * Math.PI * 2 / 28;
+          p.spawnParticle(Particle.END_ROD, origin.getX() + Math.cos(a) * ring, origin.getY() - 0.4, origin.getZ() + Math.sin(a) * ring, 1, 0, 0.02, 0, 0);
+        }
+        for (int d = 2; d <= 3 + i * 3; d++) {
+          double rise = 0.15 * d / 3.0;
+          p.spawnParticle(Particle.SOUL_FIRE_FLAME, origin.getX() + ux * d, origin.getY() + rise, origin.getZ() + uz * d, 1, 0.05, 0.05, 0.05, 0);
+          if (d % 4 == 0) p.spawnParticle(Particle.ELECTRIC_SPARK, origin.getX() + ux * d, origin.getY() + rise, origin.getZ() + uz * d, 2, 0.2, 0.2, 0.2, 0.2);
+        }
+      }
+    }.runTaskTimer(plugin, 0, 2);
+  }
+
   // ---------------------------------------------------------------- ritual of summoning (mega events)
 
   private NamespacedKey sealKey() {
@@ -3209,6 +3432,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
       case "ritual" -> {
         admin(sender);
         ritualCommand(sender, args);
+      }
+      case "compass" -> {
+        admin(sender);
+        compassCommand(sender, args);
       }
       case "meteorologist", "astrologer" -> meteorologistCommand(sender, args);
       default -> {
