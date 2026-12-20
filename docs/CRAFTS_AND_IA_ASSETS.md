@@ -18,6 +18,7 @@
 | Свитки рецептов по ступеням | LoveBrew `itemsadder.recipe_scroll_basic / _good / _secret` (пусто = общий `lovebrew:recipe_scroll`) | `voidcore:basic_recipe`, `voidcore:good_recipe`, `voidcore:secret_recipe` | три цвета печати | общий свиток |
 | Эмблема гильдии (бывший Гильдейский щит) | LoveClans `diplomacy.guild-shield.itemsadder-id` | `voidcore:guild_shield_emblem` | щит с гербом | SHIELD |
 | Знамя переноса столицы (бывшая печать) | LoveClans `clans.capital.relocation-seal.itemsadder-id` | `voidcore:transport_flag` | сургучная печать | PAPER |
+| Метеоритный компас (предмет) | LoveEssential `calamities.events` `meteor-compass.itemsadder-id` | `voidcore:meteor_compass` | компас с голубым кристаллом и рунами | COMPASS с меткой PDC |
 | Горячий метеорит (блок) | LoveEssential `calamities.events` `hot-itemsadder-id` | `voidcore:meteor_hot` | тёмный камень с раскалёнными жилами | MAGMA_BLOCK |
 | Остывший метеорит (блок) | `cooled-itemsadder-id` | `voidcore:meteor_cooled` | тёмный камень с остывшими прожилками | OBSIDIAN |
 | Дно трещины (блок) | `floor-itemsadder-id` | `voidcore:rift_floor` | чёрная порода с красным свечением | ванильный блок |

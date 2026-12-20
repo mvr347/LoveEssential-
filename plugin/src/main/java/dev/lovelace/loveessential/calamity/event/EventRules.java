@@ -416,4 +416,12 @@ public final class EventRules {
     double shift = Math.clamp(offset, -cell / 2.0, cell / 2.0);
     return (int) (Math.round((coordinate + shift) / cell) * (long) cell);
   }
+
+  /** Length of one glow of the meteorite core and of the whole pulse, milliseconds: two seconds of light, then three of dark. */
+  public static final long CORE_GLOW_MS = 2000, CORE_PULSE_MS = 5000;
+
+  /** Whether the core of a meteorite glows at event age {@code ageMillis}; it shines for a while and then goes dark again. */
+  public static boolean corePulse(long ageMillis) {
+    return Math.floorMod(ageMillis, CORE_PULSE_MS) < CORE_GLOW_MS;
+  }
 }

@@ -324,4 +324,14 @@ class EventRulesTest {
       assertTrue(EventRules.wetEnough((int) Math.ceil(shell.size() * 0.31), shell.size() + 1, 0.3), "30% of the shell cools it");
     }
   }
+
+  @org.junit.jupiter.api.Test
+  void theMeteoriteCoreGlowsInPulses() {
+    assertTrue(EventRules.corePulse(0));
+    assertTrue(EventRules.corePulse(1999));
+    assertFalse(EventRules.corePulse(2000));
+    assertFalse(EventRules.corePulse(4999));
+    assertTrue(EventRules.corePulse(5000), "the next pulse starts");
+    assertEquals(2000, java.util.stream.LongStream.range(0, 5000).filter(EventRules::corePulse).count());
+  }
 }
