@@ -1446,9 +1446,11 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (m.cooledAge >= 0) return;
     var e = cfg();
     var core = new Location(m.world, m.coreX + 0.5, m.coreY + 1, m.coreZ + 0.5);
-    double radius = e.d("meteor.heat-radius", 5);
+    // The core sits in the middle of the ball: the radius is counted from the ball's surface, so a big meteorite burns
+    // the people standing next to it as hard as a small one.
+    double radius = e.d("meteor.heat-radius", 5) + m.bodyR;
     for (Player p : near(m.world, core.getX(), core.getZ(), radius)) {
-      if (Math.abs(p.getLocation().getY() - core.getY()) > 4) continue;
+      if (Math.abs(p.getLocation().getY() - core.getY()) > 4 + m.bodyR) continue;
       if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) continue;
       if (p.hasPotionEffect(PotionEffectType.FIRE_RESISTANCE)) continue;
       p.setFireTicks(Math.max(p.getFireTicks(), 80));
