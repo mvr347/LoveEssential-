@@ -227,7 +227,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
       boolean command) {}
 
   private static final class Menu extends RoutedMenu {
-    final int step;
+    int step;
 
     Menu(int step) {
       this.step = step;
@@ -1874,7 +1874,35 @@ public final class NpcWizard implements Listener, AutoCloseable {
       inv.setItem(to, item);
       holder.routes.put(to, from);
     }
-    MenuStyle.open(p, inv);
+    if (!redraw(p, holder, inv)) MenuStyle.open(p, inv);
+  }
+
+  /**
+   * Owner, 2026-12-22: the cursor jumped to the middle on every section change, because a new window was opened each
+   * time. When the editor is already on screen its window is kept and only the items and the title are replaced.
+   */
+  private boolean redraw(Player p, Menu fresh, Inventory built) {
+    var view = p.getOpenInventory();
+    if (view.getTopInventory() == null
+        || !(view.getTopInventory().getHolder() instanceof Menu open)
+        || view.getTopInventory().getSize() != built.getSize()) return false;
+    MenuStyle.prepare(p, built);
+    open.inventory.setContents(built.getContents());
+    open.routes.clear();
+    open.routes.putAll(fresh.routes);
+    if (open.step != fresh.step) {
+      open.step = fresh.step;
+      view.setTitle(
+          net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
+              .serialize(
+                  MenuStyle.title(
+                      lang,
+                      "gui.wizard-title",
+                      Map.of(
+                          "step", Integer.toString(fresh.step + 1),
+                          "total", Integer.toString(LAST_STEP + 1)))));
+    }
+    return true;
   }
 
   private ItemStack button(Material material, String key) {
