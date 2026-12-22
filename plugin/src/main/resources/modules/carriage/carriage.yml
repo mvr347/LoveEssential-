@@ -23,6 +23,12 @@ click-delay-ms: 600
 # (0 - агрессивный, 3 - нейтральный, 6 - добрый). Скидка касается и маршрутов, и лавки. Скромные 30/20/10, чтобы агрессивный стиль
 # приносил ощутимую, но не бесплатную выгоду; выше 90 не принимается. Нет LoveBehavior или пустой список - без скидки.
 playstyle-discount-percent: [30, 20, 10, 0, 0, 0, 0]
+# 2026-12-22 (владелец): перед поездкой открывается окно подтверждения. Свои кнопки из ItemsAdder задаются id
+# (пусто - обычные головы «да»/«нет»); картинку фона можно вписать в messages.carriage.confirm-title (%img_...%).
+confirm:
+  enabled: true
+  yes-itemsadder-id: ''
+  no-itemsadder-id: ''
 shop:
   # 2026-12-10: цены записаны как в остальных конфигах Love* (15i, 1g 50c); число без буквы — медные единицы.
   # 2026-12-11: цены назначил владелец: билет 1g, свиток игрока 12i, свиток координат 8i.
@@ -43,12 +49,12 @@ messages:
     tab-routes: <gold>Маршруты
     tab-routes-lore:
     - <gray>Куда довезёт возничий.
-    - <dark_gray>─────────────────────
+    - '<dark_gray><st>─────────────────────</st>'
     - <green>ЛКМ <dark_gray>— <gray>открыть
     tab-shop: <gold>Лавка
     tab-shop-lore:
     - <gray>Билет путника и свитки перемещения.
-    - <dark_gray>─────────────────────
+    - '<dark_gray><st>─────────────────────</st>'
     - <green>ЛКМ <dark_gray>— <gray>открыть
     tab-here-lore:
     - <gray>Эта вкладка открыта.
@@ -58,12 +64,25 @@ messages:
     time-instant: мгновенно
     time-seconds: '<seconds> с'
     route-lore:
-    - '<gray>Мир: <white><world>'
-    - '<gray>Расстояние: <white><distance>'
+    - '<dark_gray>▪ <gray>Поездка:'
+    - '  <gray>Мир: <white><world>'
+    - '  <gray>Расстояние: <white><distance>'
+    - '  <gray>В пути: <white><time>'
+    - '  <gray>Цена: <white><price>'
+    - '<dark_gray><st>─────────────────────</st>'
+    - '<green>ЛКМ <dark_gray>— <gray>выбрать маршрут'
+    confirm-title: '<dark_gray>Поездка'
+    confirm-yes: <green>Поехать
+    confirm-yes-lore:
+    - '<gray>Возничий отвезёт вас по маршруту <gold><name></gold>.'
     - '<gray>Цена: <white><price>'
-    - '<gray>Прибытие: <white><time>'
-    - <dark_gray>─────────────────────
-    - <green>ЛКМ <dark_gray>— <gray>поехать
+    - '<dark_gray><st>─────────────────────</st>'
+    - '<green>ЛКМ <dark_gray>— <gray>подтвердить'
+    confirm-no: <red>Отмена
+    confirm-no-lore:
+    - <gray>Вернуться к списку маршрутов.
+    - '<dark_gray><st>─────────────────────</st>'
+    - '<green>ЛКМ <dark_gray>— <gray>назад'
     routes-empty: <gray>Маршрутов пока нет
     routes-empty-lore:
     - <gray>Администратор добавляет их командой
@@ -74,21 +93,21 @@ messages:
     - <gray>Постоянный: с ним путевые столбы
     - <gray>бесплатны и без ожидания.
     - '<gray>Цена: <white><price>'
-    - <dark_gray>─────────────────────
+    - '<dark_gray><st>─────────────────────</st>'
     - <green>ЛКМ <dark_gray>— <gray>купить
     shop-teleport-scroll-title: <gold>Свиток телепортации к игроку
     shop-teleport-scroll-name: свиток телепортации к игроку
     shop-teleport-scroll-lore:
     - <gray>Одноразовый: переносит к игроку.
     - '<gray>Цена: <white><price>'
-    - <dark_gray>─────────────────────
+    - '<dark_gray><st>─────────────────────</st>'
     - <green>ЛКМ <dark_gray>— <gray>купить
     shop-coordinate-scroll-title: <gold>Свиток телепортации по координатам
     shop-coordinate-scroll-name: свиток телепортации по координатам
     shop-coordinate-scroll-lore:
     - <gray>Одноразовый: переносит в точку.
     - '<gray>Цена: <white><price>'
-    - <dark_gray>─────────────────────
+    - '<dark_gray><st>─────────────────────</st>'
     - <green>ЛКМ <dark_gray>— <gray>купить
     free: <green>бесплатно
     started: '<gray>Возничий готовит повозку до <gold><name><gray>. Стойте на месте: <white><seconds> с'

@@ -590,7 +590,12 @@ public final class ModuleConfigs {
 
   /** The bundled file as it was at the previous start, or an empty document on the first one. */
   private YamlConfiguration previousShipped(String name) throws Exception {
-    return read(directory.resolve(".shipped/" + name));
+    Path remembered = directory.resolve(".shipped/" + name);
+    if (Files.exists(remembered)) return read(remembered);
+    // Before the first snapshot: the texts shipped by the version that had no snapshot, where one was kept.
+    return plugin.getResource("legacy/shipped/" + name) == null
+        ? new YamlConfiguration()
+        : (YamlConfiguration) resource("legacy/shipped/" + name);
   }
 
   private void rememberShipped() throws Exception {

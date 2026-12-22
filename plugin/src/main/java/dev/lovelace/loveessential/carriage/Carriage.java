@@ -9,6 +9,7 @@ import dev.lovelace.loveessential.api.LoveEssentialService;
 import dev.lovelace.loveessential.api.NpcDefinition;
 import dev.lovelace.loveessential.api.Position;
 import dev.lovelace.loveessential.gui.ItemsAdderFonts;
+import dev.lovelace.loveessential.gui.ItemsAdderItems;
 import dev.lovelace.loveessential.gui.ListMenu;
 import dev.lovelace.loveessential.gui.MenuStyle;
 import dev.lovelace.loveessential.integration.LoveBridge;
@@ -311,7 +312,10 @@ public final class Carriage implements Listener, AutoCloseable {
               MenuStyle.item(Material.COMPASS, lang.renderText(lang.text("carriage.route-title"), Map.of("name", route.name())), lore),
               () -> {
                 if (!clickAllowed(p)) return;
-                safely(p, () -> ride(p, route.id()));
+                safely(p, () -> {
+                  if (plugin.getConfig().getBoolean("carriage.confirm.enabled", true)) confirmRide(p, route.id());
+                  else ride(p, route.id());
+                });
               }));
     }
     if (out.isEmpty())
@@ -320,6 +324,81 @@ public final class Carriage implements Listener, AutoCloseable {
               MenuStyle.item(Material.PAPER, lang.render("carriage.routes-empty"), lang.lines("carriage.routes-empty-lore").stream().map(l -> lang.renderText(l, Map.of())).toList()),
               () -> {}));
     return out;
+  }
+
+  // ------------------------------------------------------------------------------------------- ride confirmation window
+
+  private static final String YES_TEXTURE =
+      "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYmFkYzA0OGE3Y2U3OGY3ZGFkNzJhMDdkYTI3ZDg1YzA5MTY4ODFlNTUyMmVlZWQxZTNkYWYyMTdhMzhjMWEifX19";
+  private static final String NO_TEXTURE =
+      "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYzYxODczMWUwNjMzNzlhZWJmODJmMWQ2NGM0MTljOTBkN2YwYzE2NDhjNTQ4ZTliNjE1MWIxYmFiYTY2ZDcyMyJ9fX0=";
+
+  /** 27 slots: yes at 11, the route at 13, no at 15; back and close in the footer. */
+  private static final class Confirm implements org.bukkit.inventory.InventoryHolder {
+    private final String route;
+    private org.bukkit.inventory.Inventory inventory;
+
+    private Confirm(String route) {
+      this.route = route;
+    }
+
+    @Override
+    public org.bukkit.inventory.Inventory getInventory() {
+      return inventory;
+    }
+  }
+
+  private void confirmRide(Player p, String id) {
+    var doc = routes.get(id);
+    if (doc == null) throw new IllegalArgumentException("carriage.route-missing");
+    var route = doc.value();
+    var holder = new Confirm(id);
+    holder.inventory = Bukkit.createInventory(holder, 27, MenuStyle.title(lang, "carriage.confirm-title", Map.of()));
+    MenuStyle.frame(holder.inventory);
+    var price = price(CarriageRules.fare(Bypass.active(p), quoted(p, route.price())));
+    holder.inventory.setItem(11, confirmButton("yes", YES_TEXTURE, "carriage.confirm-yes",
+        lang.lines("carriage.confirm-yes-lore").stream()
+            .map(l -> lang.renderText(l, Map.of("name", route.name()), Map.of("price", price)))
+            .toList()));
+    holder.inventory.setItem(13, MenuStyle.item(Material.COMPASS,
+        lang.renderText(lang.text("carriage.route-title"), Map.of("name", route.name())),
+        route.description().isBlank()
+            ? List.of()
+            : List.of(lang.renderText(lang.text("carriage.route-description"), Map.of("description", route.description())))));
+    holder.inventory.setItem(15, confirmButton("no", NO_TEXTURE, "carriage.confirm-no",
+        lang.lines("carriage.confirm-no-lore").stream().map(l -> lang.renderText(l, Map.of())).toList()));
+    holder.inventory.setItem(25, MenuStyle.button(lang, Material.ARROW, "common.back", "gui.click.open"));
+    holder.inventory.setItem(26, MenuStyle.button(lang, Material.BARRIER, "gui.close", "gui.click.close"));
+    p.openInventory(holder.inventory);
+  }
+
+  /** An ItemsAdder item when the server names one, otherwise the standard yes/no head. */
+  private org.bukkit.inventory.ItemStack confirmButton(String kind, String texture, String titleKey, List<Component> lore) {
+    var title = lang.render(titleKey).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false);
+    var custom = ItemsAdderItems.find(plugin.getConfig().getString("carriage.confirm." + kind + "-itemsadder-id", ""));
+    if (custom.isEmpty()) return MenuStyle.head(texture, title, lore);
+    var item = custom.get();
+    var meta = item.getItemMeta();
+    meta.displayName(title);
+    meta.lore(lore.stream().map(c -> c.decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false)).toList());
+    item.setItemMeta(meta);
+    return item;
+  }
+
+  @EventHandler
+  public void confirmClick(org.bukkit.event.inventory.InventoryClickEvent e) {
+    if (!(e.getView().getTopInventory().getHolder() instanceof Confirm confirm)) return;
+    e.setCancelled(true);
+    if (!(e.getWhoClicked() instanceof Player p) || e.getClick() != org.bukkit.event.inventory.ClickType.LEFT) return;
+    int slot = e.getRawSlot();
+    if (slot == 26) p.closeInventory();
+    else if (slot == 11 && clickAllowed(p)) safely(p, () -> ride(p, confirm.route));
+    else if (slot == 15 || slot == 25) safely(p, () -> menu(p, Tab.ROUTES, 0));
+  }
+
+  @EventHandler
+  public void confirmDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
+    if (e.getView().getTopInventory().getHolder() instanceof Confirm) e.setCancelled(true);
   }
 
   private List<ListMenu.Item> shopItems(Player p) {
