@@ -1810,6 +1810,11 @@ messages:
       charge: Списать монеты
       give: Выдать монеты
       close: Закрыть окно
+  diag:
+    usage: '<red>/lea diag <игрок> [reset] — игрок должен быть в сети.'
+    header: '<gold>Что мешает бегать у <white><player></white>:'
+    line: '<gray><name>: <white><value>'
+    reset: '<green>Движение игрока <player> сброшено. Удалены модификаторы: <white><value>'
   chat:
     back: <aqua>[Назад]
     edit: <aqua>[Редактировать]
@@ -1823,7 +1828,7 @@ messages:
         keys: [rtp., waystones., carriage., home., portal-guide., portal-ui., worlds.teleport, worlds.spawn-set, errors.teleport-blocked]
       system:
         prefix: '<gradient:#BBBBBB:#888888>Сервер</gradient> <white>»</white> '
-        keys: [raminfo., bypass., module-help., module-access., errors.config, errors.module-disabled, npc., wizard., npc-command., npc-help., holo.]
+        keys: [diag., raminfo., bypass., module-help., module-access., errors.config, errors.module-disabled, npc., wizard., npc-command., npc-help., holo.]
     commands: <aqua>[Команды]
     reply: <aqua>[Ответить]
   input-extra:

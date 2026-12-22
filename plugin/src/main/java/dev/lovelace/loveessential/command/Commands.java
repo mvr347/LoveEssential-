@@ -188,6 +188,23 @@ public final class Commands implements CommandExecutor, TabCompleter {
             if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.player-only");
             lang.send(p, Bypass.toggle(p) ? "bypass.on" : "bypass.off");
           }
+          case "diag", "диаг" -> {
+            admin(sender);
+            var target = args.length < 2 ? null : org.bukkit.Bukkit.getPlayerExact(args[1]);
+            if (target == null) throw new IllegalArgumentException("diag.usage");
+            if (args.length > 2 && args[2].equalsIgnoreCase("reset")) {
+              lang.send(sender, "diag.reset",
+                  Map.of("player", target.getName(), "value", dev.lovelace.loveessential.module.Diag.reset(target)));
+              return true;
+            }
+            lang.send(sender, "diag.header", Map.of("player", target.getName()));
+            dev.lovelace.loveessential.module.Diag.report(
+                    target,
+                    revive != null && revive.downed(target.getUniqueId()),
+                    gameplay.lying(target.getUniqueId()))
+                .forEach((name, value) -> sender.sendMessage(
+                    lang.render("diag.line", Map.of("name", name, "value", value))));
+          }
           case "ticket", "билет" -> ticket(sender, slice(args, 1));
           case "carriage", "возничий" -> {
             if (carriage == null || !plugin.module("carriage")) throw new IllegalArgumentException("errors.module-disabled");
