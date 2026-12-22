@@ -9,6 +9,23 @@ public final class NpcPoses {
 
   private NpcPoses() {}
 
+  /** What the editor offers: the poses that actually draw on an NPC, plus AUTO. */
+  public static final java.util.List<String> CHOICES =
+      java.util.List.of(NpcPose.AUTO, "STANDING", "SITTING", "SLEEPING", "SNEAKING", "SWIMMING", "FALL_FLYING");
+
+  /** The short words people type (sit, lie, stand, crouch) as the pose names the game knows; other names are upper-cased. */
+  public static String canonical(String name) {
+    if (name == null) return "STANDING";
+    String upper = name.trim().toUpperCase(Locale.ROOT);
+    return switch (upper) {
+      case "SIT" -> "SITTING";
+      case "LIE" -> "SLEEPING";
+      case "STAND", "" -> "STANDING";
+      case "CROUCH", "CROUCHING" -> "SNEAKING";
+      default -> upper;
+    };
+  }
+
   public static boolean valid(String name) {
     return name != null && NAMES.contains(name.toUpperCase(Locale.ROOT));
   }
