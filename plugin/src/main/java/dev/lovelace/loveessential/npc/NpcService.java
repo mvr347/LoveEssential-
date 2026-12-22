@@ -702,6 +702,9 @@ public final class NpcService implements Listener, AutoCloseable {
     e.setSilent(n.flag("silent", true));
     e.customName(displayName(n));
     e.setCustomNameVisible(n.flag("name-visible", true));
+    // 2026-12-22 (owner: the wanderer's nick showed through walls). The client draws a sneaking entity's name only when it
+    // is in sight; the flag does not change the pose, which is set separately.
+    e.setSneaking(!plugin.getConfig().getBoolean("npc.name-through-walls", false));
     e.setVisibleByDefault(false);
     if (e instanceof Mannequin m) {
       m.setImmovable(false);
