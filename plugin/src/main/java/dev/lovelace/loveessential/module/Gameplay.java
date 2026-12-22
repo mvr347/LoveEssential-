@@ -131,6 +131,11 @@ public final class Gameplay implements Listener, AutoCloseable {
         .thenCompose(v -> waystones.load());
   }
 
+  /** Whether the player is lying down through {@code /lay}. */
+  public boolean lying(java.util.UUID id) {
+    return comfort.lying(id);
+  }
+
   public void start() {
     Bukkit.getPluginManager().registerEvents(this, plugin);
     for (var p : Bukkit.getOnlinePlayers()) loadPlayer(p, false);

@@ -7,6 +7,7 @@ navigation:
     texture: 3ed1aba73f639f4bc42bd48196c715197be2712c3b962c97ebf9e9ed8efa025
 messages:
   worlds:
+    portal-blast: <red>Портал не выдержал и взорвался.
     title: <gold>Миры сервера
     help: <gray>Выберите мир. Администратору доступны настройки, игроку — переход по разрешениям.
     entry: <gold><world> <gray>• <state>

@@ -61,6 +61,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
     this.npcs = npcs;
     this.npcSelection = new NpcCommandSelection(plugin, npcs);
     this.wizard = wizard;
+    wizard.selection(npcSelection);
     this.dialogs = dialogs;
     this.gameplay = gameplay;
     this.love = love;
@@ -187,6 +188,23 @@ public final class Commands implements CommandExecutor, TabCompleter {
           case "bypass", "обход" -> {
             if (!(sender instanceof Player p)) throw new IllegalArgumentException("errors.player-only");
             lang.send(p, Bypass.toggle(p) ? "bypass.on" : "bypass.off");
+          }
+          case "diag", "диаг" -> {
+            admin(sender);
+            var target = args.length < 2 ? null : org.bukkit.Bukkit.getPlayerExact(args[1]);
+            if (target == null) throw new IllegalArgumentException("diag.usage");
+            if (args.length > 2 && args[2].equalsIgnoreCase("reset")) {
+              lang.send(sender, "diag.reset",
+                  Map.of("player", target.getName(), "value", dev.lovelace.loveessential.module.Diag.reset(target)));
+              return true;
+            }
+            lang.send(sender, "diag.header", Map.of("player", target.getName()));
+            dev.lovelace.loveessential.module.Diag.report(
+                    target,
+                    revive != null && revive.downed(target.getUniqueId()),
+                    gameplay.lying(target.getUniqueId()))
+                .forEach((name, value) -> sender.sendMessage(
+                    lang.render("diag.line", Map.of("name", name, "value", value))));
           }
           case "ticket", "билет" -> ticket(sender, slice(args, 1));
           case "carriage", "возничий" -> {
@@ -424,7 +442,10 @@ public final class Commands implements CommandExecutor, TabCompleter {
     if (!plugin.module("npc")) throw new IllegalArgumentException("errors.module-disabled");
     if (!love.authenticated(p)) throw new IllegalArgumentException("errors.access");
     if (args.length == 0) {
-      menus.direct(p, () -> menus.npcList(p, 0));
+      // With an NPC already picked, /npc goes straight to its editor (owner, 2026-12-22).
+      var picked = npcSelection.current(p);
+      if (picked.isPresent() && p.hasPermission("loveessential.npc.edit")) wizard.edit(p, picked.get());
+      else menus.direct(p, () -> menus.npcList(p, 0));
       return;
     }
     String op = args[0].toLowerCase(Locale.ROOT);

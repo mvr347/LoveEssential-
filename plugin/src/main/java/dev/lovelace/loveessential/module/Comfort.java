@@ -501,6 +501,11 @@ public final class Comfort implements Listener, AutoCloseable {
     plugin.mechanicsChanged(p);
   }
 
+  /** Whether the player is lying down through {@code /lay}. */
+  public boolean lying(java.util.UUID id) {
+    return lying.containsKey(id);
+  }
+
   private void unlay(Player p) {
     var state = lying.remove(p.getUniqueId());
     if (state != null) {

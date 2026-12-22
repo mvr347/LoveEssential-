@@ -612,10 +612,15 @@ public final class NpcService implements Listener, AutoCloseable {
    * {@code getBlock} does not load anything.
    */
   private void place(LivingEntity e, NpcDefinition n) {
-    String pose = n.option("pose", "STANDING");
-    boolean sitting = pose.equals("SITTING");
-    if (!pose.equals(NpcPose.AUTO) && !sitting) return;
-    var kind = sitting ? NpcPose.Kind.SIT : autoKind(e);
+    String pose = NpcPoses.canonical(n.option("pose", "STANDING"));
+    var kind =
+        switch (pose) {
+          case "SITTING" -> NpcPose.Kind.SIT;
+          // Lying needs no gravity too, or the body slides off the spot it was put on.
+          case "SLEEPING" -> NpcPose.Kind.LIE;
+          case NpcPose.AUTO -> autoKind(e);
+          default -> NpcPose.Kind.STAND;
+        };
     if (kind == NpcPose.Kind.STAND) return;
     seatAs(e, kind);
   }
@@ -697,6 +702,9 @@ public final class NpcService implements Listener, AutoCloseable {
     e.setSilent(n.flag("silent", true));
     e.customName(displayName(n));
     e.setCustomNameVisible(n.flag("name-visible", true));
+    // 2026-12-22 (owner: the wanderer's nick showed through walls). The client draws a sneaking entity's name only when it
+    // is in sight; the flag does not change the pose, which is set separately.
+    e.setSneaking(!plugin.getConfig().getBoolean("npc.name-through-walls", false));
     e.setVisibleByDefault(false);
     if (e instanceof Mannequin m) {
       m.setImmovable(false);
@@ -726,9 +734,10 @@ public final class NpcService implements Listener, AutoCloseable {
     var scale = e.getAttribute(Attribute.SCALE);
     if (scale != null) scale.setBaseValue(n.number("scale", 1));
     // AUTO is resolved from the block after the entity exists (see place), so it is not a Pose name here.
-    if (!n.option("pose", "STANDING").equals(NpcPose.AUTO))
+    String wanted = NpcPoses.canonical(n.option("pose", "STANDING"));
+    if (!wanted.equals(NpcPose.AUTO))
       try {
-        e.setPose(Pose.valueOf(n.option("pose", "STANDING")), true);
+        e.setPose(Pose.valueOf(wanted), true);
       } catch (IllegalArgumentException ignored) {
       }
     if (e instanceof Ageable age) {
