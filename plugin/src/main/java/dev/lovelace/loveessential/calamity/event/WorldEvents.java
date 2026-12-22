@@ -109,6 +109,10 @@ public final class WorldEvents implements Listener, AutoCloseable {
     /** Cooling progress: grows while a large enough share of the body is wet. */
     EventRules.ProgressMeter cool;
     int coreX, coreY, coreZ;
+    long nextJetAge, jetUntil;
+    Location jetFrom;
+    org.bukkit.util.Vector jetWay;
+    final Set<UUID> jetHit = new HashSet<>();
     /** The visible body of the meteorite (a ball of hot blocks); the core is its highest block. */
     final List<int[]> body = new ArrayList<>();
     /** Blocks of the body with open air or water beside them: only these can ever be wet. Recomputed after a mega phase carves the body. */
@@ -654,7 +658,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
     var e = cfg();
     int r = EventRules.craterRadius(mega ? e.i("mega.meteor.crater-radius", 10) : e.i("meteor.crater-radius", 8));
     int fire = Math.clamp(e.i("meteor.ignite-radius", 3), 1, EventRules.DEGRADE_MAX);
-    if (!freeSite(w, cx, cz, r + fire + 1)) return null;
+    // The ring of scorched ground is checked for claims too: nothing is touched outside the checked area.
+    int zone = Math.clamp(e.i("meteor.scorch-radius", 6), 0, 10);
+    if (!freeSite(w, cx, cz, r + Math.max(fire, zone) + 1)) return null;
     int topC = top(w, cx, cz);
     var m = new Meteor(nextId(), flavour, w, cx, topC, cz, random);
     m.mega = mega;
@@ -701,10 +707,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
     // 2026-12-20 (owner): the core lies INSIDE the meteorite, in the middle of the ball, and glows by pulses (see meteorFx).
     m.coreY = bcy;
     m.coreZ = cz;
-    var core = w.getBlockAt(m.coreX, m.coreY, m.coreZ);
-    if (!removable(core)) return null;
-    var hot = Material.matchMaterial(e.s("meteor.hot-material", "MAGMA_BLOCK"));
-    m.ledger.plan(core, (hot != null && hot.isBlock() ? hot : Material.MAGMA_BLOCK).createBlockData());
+    // 2026-12-22 (owner): the core is several blocks, a cross of seven exactly in the middle of the ball.
+    for (int[] c : coreCells(m)) {
+      var core = w.getBlockAt(c[0], c[1], c[2]);
+      if (!removable(core)) return null;
+      m.ledger.plan(core, shellData);
+    }
+    impactZone(m, topC, zone);
     boolean loud = flavour == Flavour.LOUD;
     m.warnMs = loud && !now ? (mega ? e.i("mega.warn-seconds", 30) : e.i("meteor.warn-seconds", 75)) * 1000L : 0;
     m.fallMs = loud ? (mega ? 7000 : 4000) : 0;
@@ -828,11 +837,16 @@ public final class WorldEvents implements Listener, AutoCloseable {
    * ledger, so it comes back with the rift.
    */
   private void scorchGround(World w, Rift r, int radius, List<int[]> from) {
+    var cellColumns = new HashSet<Long>();
+    for (int[] c : r.cells) cellColumns.add(((long) c[0] << 32) ^ (c[2] & 0xffffffffL));
+    scorch(w, r.ledger, cellColumns, from, radius);
+  }
+
+  /** Scorches the ground within {@code radius} of any point of {@code from} ({x, _, z, surface y}), except the skipped columns. */
+  private void scorch(World w, BlockLedger ledger, Set<Long> skip, List<int[]> from, int radius) {
     if (radius <= 0) return;
     var palette = scorchPalette();
     if (palette.isEmpty()) return;
-    var cellColumns = new HashSet<Long>();
-    for (int[] c : r.cells) cellColumns.add(((long) c[0] << 32) ^ (c[2] & 0xffffffffL));
     // Nearest cell of every column in reach: {distance, surface y of that cell}.
     var reach = new HashMap<Long, double[]>();
     for (int[] c : from)
@@ -840,7 +854,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
         for (int dz = -radius; dz <= radius; dz++) {
           int x = c[0] + dx, z = c[2] + dz;
           long key = ((long) x << 32) ^ (z & 0xffffffffL);
-          if (cellColumns.contains(key)) continue;
+          if (skip.contains(key)) continue;
           double d = Math.hypot(dx, dz);
           var known = reach.get(key);
           if (known == null || d < known[0]) reach.put(key, new double[] {d, c[3]});
@@ -854,8 +868,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (Math.abs(t - at[1]) > 3) continue;
       var block = w.getBlockAt(x, t, z);
       if (!EventRules.scorchable(block.getType().name()) || block.getState(false) instanceof TileState) continue;
-      if (!clearAbove(w.getBlockAt(x, t + 1, z), r.ledger)) continue;
-      r.ledger.plan(block, palette.get(random.nextInt(palette.size())));
+      if (!clearAbove(w.getBlockAt(x, t + 1, z), ledger)) continue;
+      ledger.plan(block, palette.get(random.nextInt(palette.size())));
     }
   }
 
@@ -872,10 +886,19 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (Math.abs(t - baseY) > 3 || !diggable(w, x, t, z, d) || !solidFloor(w, x, t - d, z) || nearLiquid(w, x, t, z, d)) return false;
     for (int dy = 0; dy < d; dy++) r.ledger.plan(w.getBlockAt(x, t - dy, z), Material.AIR.createBlockData());
     r.ledger.plan(w.getBlockAt(x, t - d, z), r.bottomData);
+    // 2026-12-22 (owner): magma over plain stone looked like a sticker, so the floor's block goes down a few layers.
+    for (int k = 1; k < floorDepth(); k++) {
+      var below = w.getBlockAt(x, t - d - k, z);
+      if (removable(below) && !below.getType().isAir()) r.ledger.plan(below, r.bottomData);
+    }
     clearAbove(w.getBlockAt(x, t + 1, z), r.ledger);
     // {x, lowest air y, z, surface y}: the floor is at [1] - 1 and the open pit spans [1]..[3].
     r.cells.add(new int[] {x, t - d + 1, z, t});
     return true;
+  }
+
+  private int floorDepth() {
+    return Math.clamp(cfg().i("rift.floor-depth", 3), 1, 5);
   }
 
   private static boolean solidFloor(World w, int x, int y, int z) {
@@ -944,30 +967,72 @@ public final class WorldEvents implements Listener, AutoCloseable {
     boolean glow = EventRules.corePulse(m.age);
     boolean hot = m.stage == MeteorStage.HOT && m.cooledAge < 0;
     if (hot) {
+      // 2026-12-22 (owner): low down mostly dark smoke and only a little fire; the fire is up in the air, as a trail.
       double k = (m.mega ? 1.7 : 1.0) * (1 + 0.35 * m.megaPhase);
-      int plumes = (int) Math.round(3 * k);
+      int plumes = (int) Math.round(4 * k);
       for (int i = 0; i < plumes; i++) {
-        // A point on the upper half of the ball's surface: smoke climbs from the whole body, not from one block.
-        double angle = random.nextDouble() * Math.PI * 2, lift = random.nextDouble() * Math.PI * 0.5;
+        double angle = random.nextDouble() * Math.PI * 2, lift = random.nextDouble() * Math.PI * 0.35;
         double reach = m.bodyR + 0.6;
         var at = centre.clone().add(Math.cos(lift) * Math.cos(angle) * reach, Math.sin(lift) * reach, Math.cos(lift) * Math.sin(angle) * reach);
-        volume(at, Particle.CAMPFIRE_COSY_SMOKE, 2, 0.35, 0.15, 0.35, 0.04);
-        if (random.nextInt(2) == 0) volume(at, Particle.LARGE_SMOKE, 2, 0.4, 0.2, 0.4, 0.02);
-        if (random.nextInt(3) == 0) volume(at, Particle.FLAME, 3, 0.3, 0.3, 0.3, 0.03);
-        if (random.nextInt(4) == 0) volume(at, Particle.FALLING_LAVA, 2, 0.5, 0.2, 0.5, 0);
+        volume(at, Particle.LARGE_SMOKE, 5, 0.6, 0.3, 0.6, 0.02);
+        volume(at, Particle.SMOKE, 8, 0.6, 0.4, 0.6, 0.03);
+        if (random.nextInt(3) == 0) volume(at, Particle.CAMPFIRE_COSY_SMOKE, 1, 0.3, 0.1, 0.3, 0.03);
+        if (random.nextInt(8) == 0) volume(at, Particle.FLAME, 2, 0.3, 0.1, 0.3, 0.02);
       }
-      volume(core.clone().add(0, 1.5, 0), Particle.SMOKE, 6, 0.5, 1.5, 0.5, 0.02);
+      // The trail: fire climbing from the body along the path it came down, thinning and smoking out higher up.
+      double way = (m.coreX * 31 + m.coreZ) % 628 / 100.0;
+      for (double h = 1; h <= 16; h += 1.5) {
+        var at = core.clone().add(Math.cos(way) * h * 0.35, h, Math.sin(way) * h * 0.35);
+        if (h < 11 || random.nextInt(2) == 0) volume(at, Particle.FLAME, h < 7 ? 4 : 2, 0.25, 0.35, 0.25, 0.01);
+        if (h > 6) volume(at, Particle.LARGE_SMOKE, 2, 0.4, 0.4, 0.4, 0.01);
+      }
+      steam(m, centre);
     }
-    // A beam over the core, so it can be found from afar; gone once its loot has been taken.
-    if (glow && (m.cooledAge < 0 || !m.lootGiven)) {
-      for (int h = 0; h <= 10; h += 2) volume(core.clone().add(0, h, 0), hot ? Particle.FLAME : Particle.END_ROD, 1, 0.12, 0.2, 0.12, 0.01);
-      volume(centre, hot ? Particle.LAVA : Particle.END_ROD, 3, 0.9, 0.9, 0.9, 0.02);
+    // After cooling a quiet beam still shows where the loot is; gone once it has been taken.
+    if (glow && !hot && (m.cooledAge < 0 || !m.lootGiven)) {
+      for (int h = 0; h <= 10; h += 2) volume(core.clone().add(0, h, 0), Particle.END_ROD, 1, 0.12, 0.2, 0.12, 0.01);
+      volume(centre, Particle.END_ROD, 3, 0.9, 0.9, 0.9, 0.02);
     }
     if (fxTick % 5 == 0) {
       var coreBlock = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
       if (coreBlock.getType().isAir() || !glow) removeMarker(m);
       else refreshMarker(m, coreBlock.getLocation(), coreBlock.getBlockData(), m.cooledAge >= 0 ? Color.LIME : Color.ORANGE);
       refreshLabel(m, new Location(m.world, m.coreX + 0.5, m.coreY + m.bodyR + 3.2, m.coreZ + 0.5), meteorLabel(m));
+    }
+  }
+
+  /**
+   * 2026-12-22 (owner): the meteorite spits jets of steam that hurt. Now and then one bursts from a point of the body,
+   * upwards and outwards, for about a second; everyone the jet passes through is hit once.
+   */
+  private void steam(Meteor m, Location centre) {
+    var e = cfg();
+    if (m.age >= m.nextJetAge) {
+      double angle = random.nextDouble() * Math.PI * 2;
+      m.jetWay = new org.bukkit.util.Vector(Math.cos(angle), 0.45 + random.nextDouble() * 0.4, Math.sin(angle)).normalize();
+      m.jetFrom = centre.clone().add(m.jetWay.clone().multiply(m.bodyR + 0.3));
+      m.jetUntil = m.age + 1200;
+      m.jetHit.clear();
+      m.nextJetAge = m.age + Math.max(2, e.i("meteor.steam-interval-seconds", 6)) * 1000L + random.nextInt(2000);
+      sound(m.jetFrom, Sound.BLOCK_FIRE_EXTINGUISH, 2.5f, 0.5f);
+    }
+    if (m.jetFrom == null || m.age > m.jetUntil) return;
+    double length = 7;
+    double damage = e.d("meteor.steam-damage", 3);
+    for (double d = 0; d <= length; d += 0.7) {
+      var at = m.jetFrom.clone().add(m.jetWay.clone().multiply(d));
+      volume(at, Particle.CLOUD, 3, 0.15 + d * 0.05, 0.15 + d * 0.05, 0.15 + d * 0.05, 0.02);
+    }
+    if (damage <= 0) return;
+    for (Player p : near(m.world, m.jetFrom.getX(), m.jetFrom.getZ(), length + 2)) {
+      if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) continue;
+      var to = p.getLocation().add(0, 1, 0).toVector().subtract(m.jetFrom.toVector());
+      double along = to.dot(m.jetWay);
+      if (along < 0 || along > length || to.subtract(m.jetWay.clone().multiply(along)).length() > 1.4) continue;
+      if (m.jetHit.add(p.getUniqueId())) {
+        p.damage(damage);
+        p.setVelocity(p.getVelocity().add(m.jetWay.clone().multiply(0.4)));
+      }
     }
   }
 
@@ -1494,11 +1559,12 @@ public final class WorldEvents implements Listener, AutoCloseable {
     var core = m.world.getBlockAt(m.coreX, m.coreY, m.coreZ);
     String custom = cfg().s("meteor.cooled-itemsadder-id", "");
     var cooled = Material.matchMaterial(cfg().s("meteor.cooled-material", "OBSIDIAN"));
-    m.ledger.plan(core, (cooled != null && cooled.isBlock() ? cooled : Material.OBSIDIAN).createBlockData());
+    for (int[] c : coreCells(m))
+      m.ledger.plan(m.world.getBlockAt(c[0], c[1], c[2]), (cooled != null && cooled.isBlock() ? cooled : Material.OBSIDIAN).createBlockData());
     // The whole body cools: hot blocks turn to crying obsidian and stone to obsidian, so the cooling is visible from afar.
     for (int[] b : m.body) {
       var block = m.world.getBlockAt(b[0], b[1], b[2]);
-      if (block.equals(core)) continue;
+      if (isCore(m, block)) continue;
       if (block.getType() == Material.MAGMA_BLOCK) m.ledger.plan(block, Material.CRYING_OBSIDIAN.createBlockData());
       else if (block.getType() == Material.BLACKSTONE) m.ledger.plan(block, Material.OBSIDIAN.createBlockData());
     }
@@ -1774,6 +1840,7 @@ public final class WorldEvents implements Listener, AutoCloseable {
     // A wedge of the body goes: the planned blocks are saved first, then removed bottom-up in three batches.
     int n = EventRules.phaseBlocks(m.body.size(), m.megaPhase, m.megaPhases);
     var pool = new ArrayList<>(m.body);
+    pool.removeIf(b -> isCore(m, m.world.getBlockAt(b[0], b[1], b[2])));
     Collections.shuffle(pool, random);
     for (int i = 0; i < Math.min(n, pool.size()); i++) {
       int[] b = pool.get(i);
@@ -2158,8 +2225,13 @@ public final class WorldEvents implements Listener, AutoCloseable {
     }
   }
 
-  private static boolean isHeart(Rift r, Block b) {
-    return r.core != null && r.core[0] == b.getX() && r.core[1] == b.getY() && r.core[2] == b.getZ();
+  /** A mega rift's whole floor, every layer of it, is its core (owner, 2026-12-22): no single block hidden somewhere. */
+  private boolean isHeart(Rift r, Block b) {
+    if (r.core == null) return false;
+    int depth = floorDepth();
+    for (int[] c : r.cells)
+      if (c[0] == b.getX() && c[2] == b.getZ() && b.getY() <= c[1] - 1 && b.getY() >= c[1] - depth) return true;
+    return false;
   }
 
   private void wave(Rift r, boolean last, List<Player> players) {
@@ -2621,7 +2693,45 @@ public final class WorldEvents implements Listener, AutoCloseable {
   }
 
   private static boolean isCore(Meteor m, Block b) {
-    return b.getX() == m.coreX && b.getY() == m.coreY && b.getZ() == m.coreZ;
+    return Math.abs(b.getX() - m.coreX) + Math.abs(b.getY() - m.coreY) + Math.abs(b.getZ() - m.coreZ) <= 1;
+  }
+
+  /** The core: the middle block of the ball and its six neighbours. */
+  private static List<int[]> coreCells(Meteor m) {
+    var out = new ArrayList<int[]>(7);
+    out.add(new int[] {m.coreX, m.coreY, m.coreZ});
+    for (int[] d : new int[][] {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}})
+      out.add(new int[] {m.coreX + d[0], m.coreY + d[1], m.coreZ + d[2]});
+    return out;
+  }
+
+  /**
+   * 2026-12-22 (owner): around the crater it has to be visible that something fell: the ground is scorched in a ring that
+   * thins outwards, and thrown-out rocks lie on it. Everything is in the ledger, so it comes back with the meteorite.
+   */
+  private void impactZone(Meteor m, int topC, int zone) {
+    if (zone <= 0) return;
+    var w = m.world;
+    var crater = new HashSet<Long>();
+    for (int dx = -m.rim; dx <= m.rim; dx++)
+      for (int dz = -m.rim; dz <= m.rim; dz++)
+        if (Math.hypot(dx, dz) <= m.rim + 0.3) crater.add(((long) (m.coreX + dx) << 32) ^ ((m.coreZ + dz) & 0xffffffffL));
+    var edge = new ArrayList<int[]>();
+    for (int i = 0; i < 48; i++) {
+      double a = i * Math.PI / 24;
+      edge.add(new int[] {m.coreX + (int) Math.round(Math.cos(a) * m.rim), 0, m.coreZ + (int) Math.round(Math.sin(a) * m.rim), topC});
+    }
+    scorch(w, m.ledger, crater, edge, zone);
+    var rock = Material.BLACKSTONE.createBlockData();
+    for (int i = 0; i < m.rim * 2; i++) {
+      double a = random.nextDouble() * Math.PI * 2, d = m.rim + 1 + random.nextDouble() * (zone - 1);
+      int x = m.coreX + (int) Math.round(Math.cos(a) * d), z = m.coreZ + (int) Math.round(Math.sin(a) * d);
+      if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
+      int t = top(w, x, z);
+      var above = w.getBlockAt(x, t + 1, z);
+      if (Math.abs(t - topC) > 3 || !ground(w.getBlockAt(x, t, z)) || !above.getType().isAir()) continue;
+      m.ledger.plan(above, rock);
+    }
   }
 
   private static boolean isFloor(Rift r, Block b) {
