@@ -231,6 +231,23 @@ public final class Lang {
     else send(to, "errors.input");
   }
 
+  /** Topics that carry their own tag; a key belongs to the first one that lists its beginning. */
+  private static final List<String> TAGS = List.of("travel", "system");
+
+  /**
+   * 2026-12-22: the tag before a message says what it is about. Travel and administration have their own, everything
+   * else is the game. Both the tags and the key beginnings are editable (messages.chat.tags).
+   */
+  Component prefix(String key) {
+    for (String tag : TAGS) {
+      String path = "chat.tags." + tag;
+      if (!contains(path + ".keys") || !contains(path + ".prefix")) continue;
+      for (String start : lines(path + ".keys"))
+        if (!start.isBlank() && key.startsWith(start)) return render(path + ".prefix");
+    }
+    return render("chat.prefix");
+  }
+
   public void send(CommandSender to, String key) {
     send(to, key, Map.of());
   }
@@ -238,7 +255,7 @@ public final class Lang {
   public void send(CommandSender to, String key, Map<String, String> vars) {
     // A player without the right gets silence: no "not enough rights" reply for any command or menu.
     if (key.equals(SILENT)) return;
-    Component message = render("chat.prefix").append(render(key, vars));
+    Component message = prefix(key).append(render(key, vars));
     if (key.equals("errors.input") || key.endsWith(".usage"))
       message =
           message

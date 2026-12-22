@@ -291,7 +291,11 @@ public final class ModuleConfigs {
           // 2026-10-25: the message prefix reads "Сервер" instead of "Love".
           "npc",
           Map.of(
-              "messages.chat.prefix", List.of("<dark_gray>[<gold>Love<dark_gray>] <reset>"),
+              // 2026-12-22: "Сервер" is now only for system messages; the default tag reads "Игра".
+              "messages.chat.prefix",
+              List.of(
+                  "<dark_gray>[<gold>Love<dark_gray>] <reset>",
+                  "<gradient:#FFCC55:#FFAA00>Сервер</gradient> <white>»</white> "),
               "messages.npc.selected", List.of("<gray>Выбран: <id>")),
           "sitride",
           Map.of(

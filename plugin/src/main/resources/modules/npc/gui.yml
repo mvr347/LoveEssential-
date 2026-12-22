@@ -1814,7 +1814,16 @@ messages:
     back: <aqua>[Назад]
     edit: <aqua>[Редактировать]
     saved: <green>Изменения сохранены.
-    prefix: '<gradient:#FFCC55:#FFAA00>Сервер</gradient> <white>»</white> '
+    # 2026-12-22: тег перед сообщением зависит от темы. «Игра» по умолчанию, свои теги у путешествий и системных команд
+    # (владелец просил не писать «Сервер» перед всем подряд). keys — начала ключей сообщений, их можно менять.
+    prefix: '<gradient:#FFCC55:#FFAA00>Игра</gradient> <white>»</white> '
+    tags:
+      travel:
+        prefix: '<gradient:#55DDFF:#3399FF>Путешествия</gradient> <white>»</white> '
+        keys: [rtp., waystones., carriage., home., portal-guide., portal-ui., worlds.teleport, worlds.spawn-set, errors.teleport-blocked]
+      system:
+        prefix: '<gradient:#BBBBBB:#888888>Сервер</gradient> <white>»</white> '
+        keys: [raminfo., bypass., module-help., module-access., errors.config, errors.module-disabled, npc., wizard., npc-command., npc-help., holo.]
     commands: <aqua>[Команды]
     reply: <aqua>[Ответить]
   input-extra:
