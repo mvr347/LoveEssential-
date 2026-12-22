@@ -536,7 +536,13 @@ public class LoveEssentialPlugin extends JavaPlugin {
   private void startServices() {
     MainThread.require();
     if (module("npc")) npcs.start();
-    getServer().getPluginManager().registerEvents(new dev.lovelace.loveessential.module.Bypass(), this);
+    var bypassStore = store;
+    var bypass =
+        new dev.lovelace.loveessential.module.Bypass(
+            id -> bypassStore.profile(id, "loveessential.bypass"),
+            (id, value) -> bypassStore.profile(id, "loveessential.bypass", value));
+    getServer().getPluginManager().registerEvents(bypass, this);
+    getServer().getOnlinePlayers().forEach(bypass::restore);
     // Other Love* plugins ask the core whether a player bypasses limits; the answer lives here.
     getServer()
         .getServicesManager()

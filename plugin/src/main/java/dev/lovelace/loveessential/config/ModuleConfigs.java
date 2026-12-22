@@ -146,6 +146,7 @@ public final class ModuleConfigs {
             && Files.exists(guiFile(id)))
           backup(guiFile(id), ".pre-stat-background.bak");
         fillIn("modules/" + id + "/gui.yml", gui, guiDefaults);
+        adoptNewTexts(gui, previousShipped("modules/" + id + "/gui.yml"), guiDefaults, "");
         repairMappedLines(gui);
         String beforeDisplay = id.equals("display") ? gui.saveToString() : null;
         String beforeNpcCommands = id.equals("npc") ? gui.saveToString() : null;
@@ -176,6 +177,9 @@ public final class ModuleConfigs {
                 && oldLang.contains(key)
                 && !module.contains("texts." + key)) module.set("texts." + key, oldLang.get(key));
         fillIn("modules/" + id + "/" + id + ".yml", module, moduleDefaults);
+        var previousModule = previousShipped("modules/" + id + "/" + id + ".yml");
+        adoptNewTexts(module, previousModule, moduleDefaults, "messages.");
+        adoptNewTexts(module, previousModule, moduleDefaults, "texts.");
         if (id.equals("scoreboard")) {
           restyleScoreboard(module, moduleDefaults, resource("legacy/scoreboard-2026-10-23.yml"));
           if (removeWorldLine(module) && Files.exists(configFile(id)))
@@ -220,6 +224,8 @@ public final class ModuleConfigs {
       // Prepare legacy backups before committing the replacement documents too.
       for (Path old : oldFiles) backup(old, ".pre-folders.bak");
       ConfigBatch.write(documents);
+      // Only after the live files are committed: a failed load must not mark the new texts as already delivered.
+      rememberShipped();
       for (Path old : oldFiles) {
         Files.delete(old);
       }
@@ -576,6 +582,39 @@ public final class ModuleConfigs {
       changed = true;
     }
     return changed;
+  }
+
+  /** The bundled file as it was at the previous start, or an empty document on the first one. */
+  private YamlConfiguration previousShipped(String name) throws Exception {
+    return read(directory.resolve(".shipped/" + name));
+  }
+
+  private void rememberShipped() throws Exception {
+    for (String owner : LoveEssentialPlugin.MODULES)
+      for (String filename : List.of(owner + ".yml", "gui.yml")) {
+        String name = "modules/" + owner + "/" + filename;
+        writeIfChanged(directory.resolve(".shipped/" + name), (YamlConfiguration) resource(name));
+      }
+  }
+
+  /**
+   * 2026-12-22: a text the administrator never touched follows the plugin. A value under {@code root} is replaced by the
+   * new bundled one only when it is still exactly what the previous version shipped; anything edited stays. Numbers and
+   * switches are not texts and are never changed here.
+   */
+  static void adoptNewTexts(
+      ConfigurationSection installed,
+      ConfigurationSection previous,
+      ConfigurationSection shipped,
+      String root) {
+    for (String key : shipped.getKeys(true)) {
+      if (!key.startsWith(root) || shipped.isConfigurationSection(key) || !previous.contains(key, true))
+        continue;
+      Object now = shipped.get(key);
+      Object before = previous.get(key);
+      if (!(now instanceof String || now instanceof List<?>) || Objects.equals(before, now)) continue;
+      if (installed.contains(key, true) && Objects.equals(installed.get(key), before)) installed.set(key, now);
+    }
   }
 
   private static void backup(Path file, String suffix) throws IOException {

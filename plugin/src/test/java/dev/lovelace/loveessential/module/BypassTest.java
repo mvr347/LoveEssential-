@@ -70,4 +70,29 @@ class BypassTest {
     assertFalse(Bypass.activeActor(null));
     assertFalse(Bypass.activeActor(java.util.UUID.randomUUID().toString()));
   }
+
+  @Test
+  void theSavedSwitchReturnsOnTheNextJoinAndALaterToggleWins() {
+    var saved = new java.util.HashMap<java.util.UUID, String>();
+    var pending = new java.util.concurrent.CompletableFuture<java.util.Optional<String>>();
+    var p = server.addPlayer();
+    p.addAttachment(MockBukkit.createMockPlugin("Holder"), Bypass.PERMISSION, true);
+    var bypass =
+        new Bypass(
+            id -> java.util.concurrent.CompletableFuture.completedFuture(java.util.Optional.ofNullable(saved.get(id))),
+            saved::put);
+    Bypass.toggle(p);
+    bypass.quit(new PlayerQuitEvent(p, net.kyori.adventure.text.Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED));
+    assertFalse(Bypass.active(p));
+    bypass.restore(p);
+    assertTrue(Bypass.active(p));
+
+    var slow = new Bypass(id -> pending, saved::put);
+    Bypass.toggle(p); // off
+    slow.restore(p);
+    Bypass.toggle(p); // on again while the old value is still being read
+    Bypass.toggle(p); // and off
+    pending.complete(java.util.Optional.of("on"));
+    assertFalse(Bypass.active(p));
+  }
 }
