@@ -456,6 +456,7 @@ messages:
       preview: <aqua>Предпросмотр NPC
       here: <gold>Переместить к себе
       rename: <gold>Имя
+      deselect: <red>Снять выделение NPC
       disable: <yellow>Выключить NPC в черновике
       enable: <green>Включить NPC в черновике
       save: <green>Сохранить черновик

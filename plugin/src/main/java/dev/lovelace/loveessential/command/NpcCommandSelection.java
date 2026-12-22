@@ -65,6 +65,12 @@ public final class NpcCommandSelection implements Listener {
     pending.invalidate(player.getUniqueId());
   }
 
+  /** The NPC picked with /npc sel, if it still exists. */
+  public java.util.Optional<String> current(Player player) {
+    return java.util.Optional.ofNullable(selected.get(player.getUniqueId()))
+        .filter(id -> npcs.get(id).filter(n -> n.id().equals(id)).isPresent());
+  }
+
   public boolean selected(Player player, String id) {
     return id.equals(selected.get(player.getUniqueId()));
   }

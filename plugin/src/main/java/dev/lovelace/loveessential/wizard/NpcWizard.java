@@ -536,6 +536,12 @@ public final class NpcWizard implements Listener, AutoCloseable {
     edit(p, id, 0);
   }
 
+  private dev.lovelace.loveessential.command.NpcCommandSelection selection;
+
+  public void selection(dev.lovelace.loveessential.command.NpcCommandSelection value) {
+    selection = value;
+  }
+
   public boolean editing(Player p) {
     return sessions.containsKey(p.getUniqueId());
   }
@@ -1810,6 +1816,9 @@ public final class NpcWizard implements Listener, AutoCloseable {
       quickButtons.add(new Object[] {w.draft.npc().enabled() ? Material.LEVER : Material.REDSTONE_TORCH,
           w.draft.npc().enabled() ? "wizard.quick.disable" : "wizard.quick.enable",
           (Runnable) () -> { set(p, "enabled", Boolean.toString(!require(p).draft.npc().enabled())); show(p); }});
+    if (selection != null && selection.current(p).filter(w.draft.npc().id()::equals).isPresent())
+      quickButtons.add(new Object[] {Material.BARRIER, "wizard.quick.deselect",
+          (Runnable) () -> { selection.clear(p); p.closeInventory(); lang.send(p, "npc.deselected"); }});
     int total = FIELDS[step].length + quickButtons.size();
     // One header button replaces the seven section tabs: left click goes to the next section, right click to the previous one.
     var sectionLore = new ArrayList<Component>();

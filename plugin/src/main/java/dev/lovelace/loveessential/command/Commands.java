@@ -61,6 +61,7 @@ public final class Commands implements CommandExecutor, TabCompleter {
     this.npcs = npcs;
     this.npcSelection = new NpcCommandSelection(plugin, npcs);
     this.wizard = wizard;
+    wizard.selection(npcSelection);
     this.dialogs = dialogs;
     this.gameplay = gameplay;
     this.love = love;
@@ -441,7 +442,10 @@ public final class Commands implements CommandExecutor, TabCompleter {
     if (!plugin.module("npc")) throw new IllegalArgumentException("errors.module-disabled");
     if (!love.authenticated(p)) throw new IllegalArgumentException("errors.access");
     if (args.length == 0) {
-      menus.direct(p, () -> menus.npcList(p, 0));
+      // With an NPC already picked, /npc goes straight to its editor (owner, 2026-12-22).
+      var picked = npcSelection.current(p);
+      if (picked.isPresent() && p.hasPermission("loveessential.npc.edit")) wizard.edit(p, picked.get());
+      else menus.direct(p, () -> menus.npcList(p, 0));
       return;
     }
     String op = args[0].toLowerCase(Locale.ROOT);
