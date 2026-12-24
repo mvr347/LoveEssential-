@@ -19,3 +19,7 @@ jobs:
         with:
           name: LoveDeluxeCombatAddon-Java25
           path: addons/deluxecombat/target/LoveDeluxeCombatAddon-*.jar
+
+      # Jar is built against 26.3 (oldest supported); this proves the sources also compile on 26.4.1.
+      - name: Compile check against Paper 26.4.1
+        run: ./mvnw -B clean compile -Dpaper.version=26.4.1.build.90-beta
