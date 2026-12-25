@@ -14,7 +14,7 @@ import org.bukkit.Bukkit;
  */
 public final class ItemsAdderFonts {
   private static final Logger LOG = Logger.getLogger("LoveEssential");
-  private static final Pattern TOKEN = Pattern.compile("%(?:img|ia)_([a-zA-Z0-9_:-]+)%");
+  private static final Pattern TOKEN = Pattern.compile("%(?:img|ia)_([a-zA-Z0-9_./:-]+)%");
   // Strict serialization closes every color tag, so an image cannot recolor the following text.
   private static final MiniMessage MINI = MiniMessage.builder().strict(true).build();
 
