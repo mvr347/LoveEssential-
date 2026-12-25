@@ -182,6 +182,7 @@ public final class ModuleConfigs {
         adoptNewTexts(module, previousModule, moduleDefaults, "texts.");
         if (id.equals("scoreboard")) {
           restyleScoreboard(module, moduleDefaults, resource("legacy/scoreboard-2026-10-23.yml"));
+          renameClaimsPlaceholders(module);
           if (removeWorldLine(module) && Files.exists(configFile(id)))
             backup(configFile(id), ".pre-world-line.bak");
         }
@@ -454,6 +455,28 @@ public final class ModuleConfigs {
       List.of("catalog", "header", "max-selected-lines");
 
   /** Retires only the personal world card; world placeholders remain available to integrations. */
+  /** 2026-12-25: LoveClaims renamed its PlaceholderAPI identifier from advancedclaims to loveclaims. */
+  static void renameClaimsPlaceholders(ConfigurationSection section) {
+    for (String key : section.getKeys(true)) {
+      Object value = section.get(key);
+      if (value instanceof String text && text.contains("%advancedclaims_")) {
+        section.set(key, text.replace("%advancedclaims_", "%loveclaims_"));
+      } else if (value instanceof List<?> list) {
+        var renamed = new ArrayList<Object>();
+        for (Object item : list) renamed.add(renameClaimsPlaceholders(item));
+        if (!renamed.equals(list)) section.set(key, renamed);
+      }
+    }
+  }
+
+  private static Object renameClaimsPlaceholders(Object value) {
+    if (value instanceof String text) return text.replace("%advancedclaims_", "%loveclaims_");
+    if (!(value instanceof Map<?, ?> map)) return value;
+    var copy = new LinkedHashMap<Object, Object>();
+    map.forEach((k, v) -> copy.put(k, renameClaimsPlaceholders(v)));
+    return copy;
+  }
+
   static boolean removeWorldLine(YamlConfiguration module) {
     boolean removed = module.contains("placeholders.world");
     module.set("placeholders.world", null);
