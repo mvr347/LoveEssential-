@@ -560,10 +560,9 @@ placeholders:
       - name: 'Винрейт'
         template: '&7берёт верх в &a⚔ &f%loveactivities_winrate_total% &7игр'
 
-  # Идентификатор расширения LoveClaims исторически advancedclaims (см. его PAPIExpansion)
   claims:
     display-name: '&aПриваты'
-    template: '&7владеет &a⚑ &f%advancedclaims_claims%&7/&f%advancedclaims_claims_max% &7наделов'
+    template: '&7владеет &a⚑ &f%loveclaims_claims%&7/&f%loveclaims_claims_max% &7наделов'
     lore:
       - '&7Количество ваших приватов и лимит'
     category: activities
