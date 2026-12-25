@@ -14,6 +14,7 @@ public final class ItemsAdderItems {
   public static Optional<ItemStack> find(String id) {
     MainThread.require();
     if (id == null || id.isBlank()) return Optional.empty();
+    if (OwnContent.active()) return Optional.ofNullable(OwnContent.item(id));
     var plugin = Bukkit.getPluginManager().getPlugin("ItemsAdder");
     if (plugin == null || !plugin.isEnabled()) return Optional.empty();
     try {

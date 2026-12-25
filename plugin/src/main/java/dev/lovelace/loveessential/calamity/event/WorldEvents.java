@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.calamity.event;
 
+import dev.lovelace.loveessential.gui.OwnContent;
 import com.google.gson.Gson;
 import dev.lovelace.loveessential.LoveEssentialPlugin;
 import dev.lovelace.loveessential.MainThread;
@@ -3153,7 +3154,9 @@ public final class WorldEvents implements Listener, AutoCloseable {
   public ItemStack compass(int charge) {
     ItemStack item = null;
     String custom = cfg().s("meteor-compass.itemsadder-id", "");
-    if (!custom.isBlank() && CustomBlocks.available()) {
+    if (OwnContent.active()) {
+      item = OwnContent.item(custom);
+    } else if (!custom.isBlank() && CustomBlocks.available()) {
       try {
         var type = Class.forName("dev.lone.itemsadder.api.CustomStack");
         Object stack = type.getMethod("getInstance", String.class).invoke(null, custom);

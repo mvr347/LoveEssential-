@@ -266,3 +266,6 @@
   Возничий: окно подтверждения 27 слотов (`carriage.confirm`, ItemsAdder-id опционально), сплошной разделитель. Новый yml-раздел вставлять проверяя вложенность: `confirm:` случайно оказался внутри `shop:` и старт падал на `errors.config`.
   Ники NPC: `setSneaking(true)` прячет имя за стенами (`npc.name-through-walls`). Тексты для уже живых серверов, у которых ещё нет `.shipped/`, берутся из `legacy/shipped/` (пока только carriage).
   Всё это не проверено на живом сервере: частицы, струи, ник, окно.
+
+- **Token patterns must accept every character the content module allows in an image name (2026-12-25).** The title matcher excluded `/`, so `%img_pack:menus/background%` was never resolved
+  although `OwnContent` and LoveCore accept it. Keep every `%img_…%` pattern equal to `OwnContent.TOKEN`.
