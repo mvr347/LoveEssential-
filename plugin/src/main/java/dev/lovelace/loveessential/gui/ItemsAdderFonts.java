@@ -22,6 +22,10 @@ public final class ItemsAdderFonts {
 
   public static String resolve(String text) {
     if (text == null || !(text.contains("%img_") || text.contains("%ia_"))) return text;
+    if (OwnContent.active()) {
+      String own = OwnContent.glyphs(text);
+      return TOKEN.matcher(own).find() ? text : "<white>" + own + "</white>";
+    }
     if (!Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) return text;
     // The glyph is white-tinted by the client; any colour tag around it would stain the artwork.
     try {

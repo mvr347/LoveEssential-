@@ -1,5 +1,6 @@
 package dev.lovelace.loveessential.travel;
 
+import dev.lovelace.loveessential.gui.OwnContent;
 import dev.lovelace.lovecore.api.economy.LoveEconomy;
 import dev.lovelace.lovecore.api.revive.DownedOracle;
 import dev.lovelace.loveessential.*;
@@ -2357,6 +2358,11 @@ public final class Waystones implements Listener, AutoCloseable {
   }
 
   private ItemStack customItem(String id) {
+    if (OwnContent.active()) {
+      ItemStack own = OwnContent.item(id);
+      if (own == null) throw new IllegalArgumentException("waystones.model-unavailable");
+      return own;
+    }
     try {
       var items = Bukkit.getPluginManager().getPlugin("ItemsAdder");
       if (items == null || !items.isEnabled())
