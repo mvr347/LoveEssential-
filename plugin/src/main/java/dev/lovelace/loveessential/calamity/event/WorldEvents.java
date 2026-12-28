@@ -2677,12 +2677,32 @@ public final class WorldEvents implements Listener, AutoCloseable {
   @EventHandler
   public void chunkLoad(ChunkLoadEvent event) {
     if (orphans.isEmpty() || closed) return;
-    var chunk = event.getChunk();
+    var world = event.getChunk().getWorld().getName();
+    int cx = event.getChunk().getX(), cz = event.getChunk().getZ();
+    if (orphans.stream().noneMatch(s -> in(s, world, cx, cz))) return;
+    // Soulshale cannot always read blocks inside the load event, so the work waits one tick.
+    Bukkit.getScheduler().runTask(plugin, () -> restoreOrphans(world, cx, cz));
+  }
+
+  private static boolean in(Snap s, String world, int cx, int cz) {
+    return s.world.equals(world) && s.x >> 4 == cx && s.z >> 4 == cz;
+  }
+
+  /** A record leaves the list only after its block was dealt with; a refused read keeps it. */
+  private void restoreOrphans(String world, int cx, int cz) {
+    if (closed) return;
     var mine = new ArrayList<Snap>();
-    for (Snap s : orphans) if (s.world.equals(chunk.getWorld().getName()) && s.x >> 4 == chunk.getX() && s.z >> 4 == chunk.getZ()) mine.add(s);
+    for (Snap s : orphans) if (in(s, world, cx, cz)) mine.add(s);
     if (mine.isEmpty()) return;
+    List<Snap> pending;
+    try {
+      pending = BlockLedger.restore(mine);
+    } catch (IllegalStateException e) {
+      plugin.getLogger().log(java.util.logging.Level.WARNING, "Calamity blocks not restored yet", e);
+      return;
+    }
     orphans.removeAll(mine);
-    BlockLedger.restore(mine);
+    orphans.addAll(pending);
     persist();
   }
 
