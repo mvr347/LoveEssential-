@@ -269,3 +269,6 @@
 
 - **Token patterns must accept every character the content module allows in an image name (2026-12-25).** The title matcher excluded `/`, so `%img_pack:menus/background%` was never resolved
   although `OwnContent` and LoveCore accept it. Keep every `%img_…%` pattern equal to `OwnContent.TOKEN`.
+
+- **Откат блоков событий из `ChunkLoadEvent` (2026-12-28).** `WorldEvents#chunkLoad` убирал записи из `orphans` ДО отката и терял те, что вернул `restore` как неготовые; на Soulshale чтение блока внутри события может бросить `IllegalStateException` (видели в LoveTweaks), и тогда записи пропадали совсем.
+  Теперь откат на следующем тике, запись удаляется только после успешной обработки. Для этого плагина падение в логе не видели; на живом сервере не проверено.
