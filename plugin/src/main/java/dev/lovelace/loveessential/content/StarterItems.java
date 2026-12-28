@@ -44,6 +44,11 @@ public final class StarterItems implements Listener, AutoCloseable {
   private final Set<UUID> busy = new HashSet<>(),
       joinedDuringLoad = new HashSet<>(),
       candidates = new HashSet<>();
+  /**
+   * Given in this session: the receipt is in the player, but the server has not written the player
+   * yet. The delivery stays "pending" until a later session reads the receipt back.
+   */
+  private final Set<UUID> unsaved = new HashSet<>();
   private final NamespacedKey receipt,
       legacy = Objects.requireNonNull(NamespacedKey.fromString("lovetweaks:first_join_received"));
   private SqliteStore.Document<Kit> kit;
@@ -343,6 +348,11 @@ public final class StarterItems implements Listener, AutoCloseable {
                         if (notify) lang.send(p, "content.starter-received");
                         return CompletableFuture.<Void>completedFuture(null);
                       }
+                      if (unsaved.contains(id)) {
+                        candidates.remove(id);
+                        if (notify) lang.send(p, "content.starter-received");
+                        return CompletableFuture.<Void>completedFuture(null);
+                      }
                       if (received(p)) return finish(id, d.revision());
                       if (!kit.value().enabled() || kit.value().items().isEmpty())
                         return CompletableFuture.<Void>completedFuture(null);
@@ -418,26 +428,22 @@ public final class StarterItems implements Listener, AutoCloseable {
       return CompletableFuture.completedFuture(null);
     if (received(p)) return finish(p.getUniqueId(), d.revision());
     var stacks = d.value().items().stream().map(i -> i.item(lang)).toList();
-    ItemStack[] before = p.getInventory().getStorageContents();
-    ItemStack[] after = fit(before, stacks);
+    ItemStack[] after = fit(p.getInventory().getStorageContents(), stacks);
     if (after == null) {
       notice(p, "content.starter-full");
       return CompletableFuture.completedFuture(null);
     }
+    // Items and receipt are saved together with the player, so no saveData() here: it made the
+    // main thread wait 100-200 ms. If the server dies first, both are lost and the pending
+    // delivery is given again.
     p.getInventory().setStorageContents(after);
     p.getPersistentDataContainer().set(receipt, PersistentDataType.BYTE, (byte) 1);
     p.getPersistentDataContainer().set(legacy, PersistentDataType.BYTE, (byte) 1);
-    try {
-      p.saveData();
-    } catch (RuntimeException e) {
-      p.getInventory().setStorageContents(before);
-      p.getPersistentDataContainer().remove(receipt);
-      p.getPersistentDataContainer().remove(legacy);
-      throw e;
-    }
+    unsaved.add(p.getUniqueId());
+    candidates.remove(p.getUniqueId());
     lang.send(p, "content.starter-given");
     love.stat(p, "essential.starter.received", 1);
-    return finish(p.getUniqueId(), d.revision());
+    return CompletableFuture.completedFuture(null);
   }
 
   /** Pure packing simulation: never partially grant or drop durable kit items into the world. */
@@ -466,6 +472,7 @@ public final class StarterItems implements Listener, AutoCloseable {
   @EventHandler
   public void quit(PlayerQuitEvent e) {
     candidates.remove(e.getPlayer().getUniqueId());
+    unsaved.remove(e.getPlayer().getUniqueId());
   }
 
   @Override
@@ -476,6 +483,7 @@ public final class StarterItems implements Listener, AutoCloseable {
     busy.clear();
     joinedDuringLoad.clear();
     candidates.clear();
+    unsaved.clear();
     notices.invalidateAll();
   }
 }
