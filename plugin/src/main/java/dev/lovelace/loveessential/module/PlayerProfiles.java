@@ -38,6 +38,9 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
   private final Map<UUID, java.util.concurrent.CompletableFuture<Void>> snapshotWrites =
       new HashMap<>();
   private final Map<UUID, long[]> blockStatistics = new HashMap<>();
+  /** Totals being summed, oldest first; one budget per tick is shared by all of them. */
+  private final Map<UUID, StatisticTotals> summing = new java.util.LinkedHashMap<>();
+  private static final long SUMMING_BUDGET_NANOS = 1_000_000L;
   private final Map<UUID, Menu> menus = new HashMap<>();
   private final Gson gson = new Gson();
   private final ProfilePrivacy privacy;
@@ -190,6 +193,7 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
                 plugin,
                 () -> {
                   ticks++;
+                  sumTotals();
                   if (ticks
                           % Math.max(1, plugin.getConfig().getInt("profile.gui.refresh-ticks", 20))
                       == 0) {
@@ -272,6 +276,49 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     }
   }
 
+  private static StatisticTotals newTotals() {
+    var kinds = StatMaterials.get();
+    return new StatisticTotals(kinds.blocks(), kinds.usedBlocks(), kinds.items(), kinds.durable());
+  }
+
+  /** A dash until the first sum of a player is finished, a few ticks after joining. */
+  private static void putTotals(Map<String, String> m, long[] aggregate) {
+    m.put("blocks_mined", aggregate == null ? "—" : "" + aggregate[1]);
+    m.put("blocks_used", aggregate == null ? "—" : "" + aggregate[2]);
+    m.put("items_crafted", aggregate == null ? "—" : "" + aggregate[3]);
+    m.put("tools_broken", aggregate == null ? "—" : "" + aggregate[4]);
+  }
+
+  private void sumTotals() {
+    long deadline = System.nanoTime() + SUMMING_BUDGET_NANOS;
+    var jobs = summing.entrySet().iterator();
+    while (jobs.hasNext() && System.nanoTime() - deadline < 0) {
+      var job = jobs.next();
+      Player p = Bukkit.getPlayer(job.getKey());
+      if (p == null) {
+        jobs.remove();
+        continue;
+      }
+      var totals = job.getValue();
+      if (!totals.step((statistic, material) -> p.getStatistic(statistic, material), System::nanoTime, deadline))
+        return;
+      // Each player's clock starts a different distance into the interval, so that they do not all expire together.
+      long jitter = Math.floorMod(p.getUniqueId().hashCode(), 60_000) * 1_000_000L;
+      long[] aggregate = {
+        System.nanoTime() - jitter, totals.mined(), totals.used(), totals.crafted(), totals.broken()
+      };
+      blockStatistics.put(job.getKey(), aggregate);
+      snapshots.computeIfPresent(
+          job.getKey(),
+          (id, old) -> {
+            var updated = new HashMap<>(old);
+            putTotals(updated, aggregate);
+            return Map.copyOf(updated);
+          });
+      jobs.remove();
+    }
+  }
+
   private void capture(Player p) {
     var m = new HashMap<String, String>();
     m.put("player", p.getName());
@@ -327,24 +374,9 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     m.put("animals_bred", "" + p.getStatistic(Statistic.ANIMALS_BRED));
     m.put("villager_trades", "" + p.getStatistic(Statistic.TRADED_WITH_VILLAGER));
     var aggregate = blockStatistics.get(p.getUniqueId());
-    if (aggregate == null
-        || System.nanoTime() - aggregate[0] > AGGREGATE_TTL_NANOS) {
-      long mined = 0, used = 0, crafted = 0, broken = 0;
-      var kinds = StatMaterials.get();
-      for (var material : kinds.blocks()) mined += p.getStatistic(Statistic.MINE_BLOCK, material);
-      for (var material : kinds.usedBlocks()) used += p.getStatistic(Statistic.USE_ITEM, material);
-      for (var material : kinds.items()) crafted += p.getStatistic(Statistic.CRAFT_ITEM, material);
-      for (var material : kinds.durable()) broken += p.getStatistic(Statistic.BREAK_ITEM, material);
-      // Each player's clock starts a different distance into the interval: every cache was built in the same pass
-      // after a restart, so all of them expired together and one tick paid for every player at once.
-      long jitter = Math.floorMod(p.getUniqueId().hashCode(), 60_000) * 1_000_000L;
-      aggregate = new long[] {System.nanoTime() - jitter, mined, used, crafted, broken};
-      blockStatistics.put(p.getUniqueId(), aggregate);
-    }
-    m.put("blocks_mined", "" + aggregate[1]);
-    m.put("blocks_used", "" + aggregate[2]);
-    m.put("items_crafted", "" + aggregate[3]);
-    m.put("tools_broken", "" + aggregate[4]);
+    if (aggregate == null || System.nanoTime() - aggregate[0] > AGGREGATE_TTL_NANOS)
+      summing.computeIfAbsent(p.getUniqueId(), id -> newTotals());
+    putTotals(m, aggregate);
     // More of Minecraft's own counters, for the statistics sections (distances in km, falls in metres).
     m.put("sessions", "" + p.getStatistic(Statistic.LEAVE_GAME));
     m.put("sleeps", "" + p.getStatistic(Statistic.SLEEP_IN_BED));
@@ -2358,6 +2390,7 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     menus.remove(id);
     requests.remove(id);
     blockStatistics.remove(id);
+    summing.remove(id);
     dialogsOff.remove(id);
     dialogsKnown.remove(id);
     dialogsLoading.remove(id);
@@ -2394,6 +2427,7 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     snapshots.clear();
     requests.clear();
     blockStatistics.clear();
+    summing.clear();
     menus.clear();
     reports.close();
     HandlerList.unregisterAll(this);

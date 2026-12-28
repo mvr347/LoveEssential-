@@ -314,7 +314,9 @@ public final class TabModule implements Listener, AutoCloseable {
     if (task != null) task.cancel();
     task =
         Bukkit.getScheduler()
-            .runTaskTimer(plugin, this::update, 1, Math.max(2, interval("refresh-ticks", 10)));
+            .runTaskTimer(plugin, this::tick, 1, 1);
+    cycle = null;
+    ticksToCycle = 0;
   }
 
   /**
@@ -521,7 +523,43 @@ public final class TabModule implements Listener, AutoCloseable {
 
   // -------------------------------------------------------------- update cycle
 
-  private void update() {
+  private static final int MIN_VIEWERS_PER_TICK = 5;
+
+  private static final class Cycle {
+    final List<Player> players;
+    final List<Player> sorted;
+    final Map<UUID, Target> targets;
+    final int batch;
+    int next;
+    long nanos;
+
+    Cycle(List<Player> players, List<Player> sorted, Map<UUID, Target> targets, int batch) {
+      this.players = players;
+      this.sorted = sorted;
+      this.targets = targets;
+      this.batch = batch;
+    }
+  }
+
+  private Cycle cycle;
+  private int ticksToCycle;
+
+  /**
+   * One cycle per {@code tab.refresh-ticks}. The viewers of a cycle are drawn a few per tick: with
+   * 45 players all of them at once took 28 ms of one tick, and any stall on top of that 100 ms.
+   */
+  private void tick() {
+    if (ticksToCycle-- <= 0) {
+      int period = (int) Math.max(2, interval("refresh-ticks", 10));
+      ticksToCycle = period - 1;
+      // Whoever the last cycle has not reached (the list grew or the period shrank) is drawn first.
+      while (cycle != null) drawViewers();
+      startCycle(period);
+    }
+    drawViewers();
+  }
+
+  private void startCycle(int period) {
     if (!enabled || passive()) return;
     long started = System.nanoTime();
     List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
@@ -543,30 +581,56 @@ public final class TabModule implements Listener, AutoCloseable {
     stats.record("list", System.nanoTime() - listStarted);
     if (dueFor("per-world-playerlist", interval("per-world-playerlist.refresh-ticks", 20)))
       worldLists(players);
-    for (Player viewer : players) {
-      // A player who left during this cycle has no connection any more: CraftPlayer refuses scoreboard calls.
-      if (!viewer.isOnline()) continue;
-      long t0 = System.nanoTime();
-      try {
-        updateViewer(viewer, sorted, targets);
-      } catch (IllegalStateException e) {
-        // 2026-11-06: a player who is still joining or already disconnecting throws "Cannot set scoreboard ..."
-        // from the server; that is not a fault, the next cycle draws the tab for them. Any other
-        // IllegalStateException is reported with its text, so the cause is visible in the log.
-        String reason = String.valueOf(e.getMessage());
-        if (!reason.startsWith("Cannot set scoreboard")) {
-          plugin.getLogger().warning(lang.text("logs.tab-failed") + " IllegalStateException: " + reason);
-          plugin.getLogger().log(java.util.logging.Level.FINE, "Tab update failed for " + viewer.getName(), e);
-        }
-      } catch (RuntimeException e) {
-        plugin
-            .getLogger()
-            .warning(lang.text("logs.tab-failed") + " " + e.getClass().getSimpleName() + ": " + e.getMessage());
+    cycle = new Cycle(players, sorted, targets, viewersPerTick(players.size(), period));
+    cycle.nanos = System.nanoTime() - started;
+  }
+
+  /** At least a few, so that a small server is still drawn at once. */
+  static int viewersPerTick(int players, int period) {
+    return Math.max(MIN_VIEWERS_PER_TICK, (players + period - 1) / period);
+  }
+
+  private void drawViewers() {
+    var current = cycle;
+    if (current == null) return;
+    if (!enabled) {
+      cycle = null;
+      return;
+    }
+    long started = System.nanoTime();
+    // A player who left since the cycle started has no connection and gets no team any more.
+    var sorted = current.sorted.stream().filter(Player::isOnline).toList();
+    for (int drawn = 0; drawn < current.batch && current.next < current.players.size(); drawn++)
+      drawViewer(current.players.get(current.next++), sorted, current.targets);
+    current.nanos += System.nanoTime() - started;
+    if (current.next >= current.players.size()) {
+      stats.record("cycle", current.nanos);
+      cycle = null;
+    }
+  }
+
+  private void drawViewer(Player viewer, List<Player> sorted, Map<UUID, Target> targets) {
+    // A player who left during this cycle has no connection any more: CraftPlayer refuses scoreboard calls.
+    if (!viewer.isOnline()) return;
+    long t0 = System.nanoTime();
+    try {
+      updateViewer(viewer, sorted, targets);
+    } catch (IllegalStateException e) {
+      // 2026-11-06: a player who is still joining or already disconnecting throws "Cannot set scoreboard ..."
+      // from the server; that is not a fault, the next cycle draws the tab for them. Any other
+      // IllegalStateException is reported with its text, so the cause is visible in the log.
+      String reason = String.valueOf(e.getMessage());
+      if (!reason.startsWith("Cannot set scoreboard")) {
+        plugin.getLogger().warning(lang.text("logs.tab-failed") + " IllegalStateException: " + reason);
         plugin.getLogger().log(java.util.logging.Level.FINE, "Tab update failed for " + viewer.getName(), e);
       }
-      stats.record("viewer", System.nanoTime() - t0);
+    } catch (RuntimeException e) {
+      plugin
+          .getLogger()
+          .warning(lang.text("logs.tab-failed") + " " + e.getClass().getSimpleName() + ": " + e.getMessage());
+      plugin.getLogger().log(java.util.logging.Level.FINE, "Tab update failed for " + viewer.getName(), e);
     }
-    stats.record("cycle", System.nanoTime() - started);
+    stats.record("viewer", System.nanoTime() - t0);
   }
 
   /** Whether a function with its own refresh interval is due; the first run is always due. */
@@ -986,6 +1050,7 @@ public final class TabModule implements Listener, AutoCloseable {
     enabled = false;
     if (task != null) task.cancel();
     task = null;
+    cycle = null;
     for (var p : Bukkit.getOnlinePlayers()) release(p);
     views.clear();
     listState.clear();

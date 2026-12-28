@@ -335,6 +335,8 @@ class ProfilePrivacyTest {
     cache.setAccessible(true);
     ((java.util.Map<?, ?>) cache.get(profiles)).clear();
     command(viewer, "profile Target");
+    // The totals are summed over the following ticks, then the next open shows them.
+    server.getScheduler().performTicks(40);
     assertEquals(27, viewer.getOpenInventory().getTopInventory().getSize());
     click(viewer, named(viewer, "Статистика")); // one button, public summary only
     assertEquals(54, viewer.getOpenInventory().getTopInventory().getSize());
