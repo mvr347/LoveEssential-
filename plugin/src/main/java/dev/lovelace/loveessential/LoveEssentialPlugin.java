@@ -381,15 +381,17 @@ public class LoveEssentialPlugin extends JavaPlugin {
         new dev.lovelace.loveessential.module.PlayerProfiles(
             this, lang, love, gameplay, store, placeholders, messages, inventories);
     placeholders.playerValues(
-        id -> {
-          var values = new HashMap<>(profiles.values(id));
-          values.putAll(nicknames.values(id));
-          values.putAll(revive.values(id));
-          values.putAll(displayPrefs.values(id));
-          values.putAll(secrets.values(id));
-          values.putAll(achievements.values(id));
-          return Map.copyOf(values);
-        });
+        new dev.lovelace.loveessential.tab.TickValues(
+            Bukkit::getCurrentTick,
+            id -> {
+              var values = new HashMap<>(profiles.values(id));
+              values.putAll(nicknames.values(id));
+              values.putAll(revive.values(id));
+              values.putAll(displayPrefs.values(id));
+              values.putAll(secrets.values(id));
+              values.putAll(achievements.values(id));
+              return Map.copyOf(values);
+            }));
     npcs.vanish(gameplay::vanished);
     tab = new TabModule(this, lang, placeholders, visibility, main, store);
     tab.display(displayPrefs);

@@ -92,6 +92,28 @@ public final class Placeholders {
     return playerValues.apply(id);
   }
 
+  /**
+   * The player's values as one resolver that looks a tag up when a template asks for it. A resolver per
+   * value for every rendered line was most of the TAB's main-thread time.
+   */
+  private TagResolver values(UUID id) {
+    return new TagResolver() {
+      @Override
+      public Tag resolve(
+          String name,
+          net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue arguments,
+          net.kyori.adventure.text.minimessage.Context context) {
+        String value = playerValues.apply(id).get(name);
+        return value == null ? null : Tag.selfClosingInserting(Component.text(value));
+      }
+
+      @Override
+      public boolean has(String name) {
+        return playerValues.apply(id).containsKey(name);
+      }
+    };
+  }
+
   public List<Component> renderLines(String key, Player viewer, Player target) {
     return lang.lines(key).stream().map(line -> renderText(line, viewer, target, 0)).toList();
   }
@@ -418,9 +440,7 @@ public final class Placeholders {
                   var reputation = love.reputation(target);
                   return reputation.isPresent() ? Integer.toString(reputation.getAsInt()) : "";
                 }));
-    playerValues
-        .apply(target.getUniqueId())
-        .forEach((k, v) -> b.resolver(Placeholder.unparsed(k, v)));
+    b.resolver(values(target.getUniqueId()));
     variables.forEach(
         (key, supplier) ->
             b.resolver(
