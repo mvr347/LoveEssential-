@@ -613,6 +613,7 @@ public final class NpcService implements Listener, AutoCloseable {
    */
   private void place(LivingEntity e, NpcDefinition n) {
     String pose = NpcPoses.canonical(n.option("pose", "STANDING"));
+    bodyPose(e, n, pose);
     var kind =
         switch (pose) {
           case "SITTING" -> NpcPose.Kind.SIT;
@@ -623,6 +624,23 @@ public final class NpcService implements Listener, AutoCloseable {
         };
     if (kind == NpcPose.Kind.STAND) return;
     seatAs(e, kind);
+  }
+
+  /**
+   * The pose the body itself is drawn in. 2026-12-28: set on the spawned entity, never in the spawn consumer: Soulshale
+   * replays consumer changes after the consumer returns, so a pose the mannequin cannot draw (a stored USING_TONGUE) threw
+   * out of spawnEntity and the NPC never appeared, retrying every 10 seconds. Sitting is a seat, AUTO comes from the block.
+   */
+  private void bodyPose(LivingEntity e, NpcDefinition n, String pose) {
+    if (pose.equals("STANDING") || pose.equals("SITTING") || pose.equals(NpcPose.AUTO)) return;
+    Pose wanted;
+    try {
+      wanted = Pose.valueOf(pose);
+    } catch (IllegalArgumentException unknown) {
+      return;
+    }
+    if (!NpcPoses.apply(e, wanted, true))
+      plugin.getLogger().warning("NPC " + n.id() + ": поза " + pose + " не поддерживается сервером, NPC стоит обычно");
   }
 
   /** What the block the entity stands in or on invites: a bed lies, a cushion sits, anything else stands. */
@@ -636,7 +654,7 @@ public final class NpcService implements Listener, AutoCloseable {
   private void seatAs(LivingEntity e, NpcPose.Kind kind) {
     if (kind == NpcPose.Kind.LIE) {
       e.setGravity(false);
-      e.setPose(Pose.SLEEPING, true);
+      NpcPoses.apply(e, Pose.SLEEPING, true);
       placed.put(e.getUniqueId(), new Placed(null, kind));
       return;
     }
@@ -733,13 +751,6 @@ public final class NpcService implements Listener, AutoCloseable {
     }
     var scale = e.getAttribute(Attribute.SCALE);
     if (scale != null) scale.setBaseValue(n.number("scale", 1));
-    // AUTO is resolved from the block after the entity exists (see place), so it is not a Pose name here.
-    String wanted = NpcPoses.canonical(n.option("pose", "STANDING"));
-    if (!wanted.equals(NpcPose.AUTO))
-      try {
-        e.setPose(Pose.valueOf(wanted), true);
-      } catch (IllegalArgumentException ignored) {
-      }
     if (e instanceof Ageable age) {
       if (n.flag("baby", false)) age.setBaby();
       else age.setAdult();
@@ -1033,7 +1044,7 @@ public final class NpcService implements Listener, AutoCloseable {
     if (held == null) return;
     if (held.seat() != null) held.seat().remove();
     l.entity.setGravity(true);
-    l.entity.setPose(Pose.STANDING, false);
+    NpcPoses.apply(l.entity, Pose.STANDING, false);
   }
 
   /** Moves on to the next trajectory when the route has several; false (nothing changed) with a single one. */

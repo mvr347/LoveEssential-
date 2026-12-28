@@ -33,4 +33,22 @@ class AdoptNewTextsTest {
     ModuleConfigs.adoptNewTexts(installed, new YamlConfiguration(), yaml("messages:\n  a: new\n"), "");
     assertEquals("old", installed.getString("messages.a"));
   }
+
+  @Test
+  void textNamingTheOldAliasFollowsTheRename() {
+    var shipped = new org.bukkit.configuration.file.YamlConfiguration();
+    shipped.set("messages.help", "/lea help");
+    shipped.set("messages.list", java.util.List.of("/lea msg", "/leave stays"));
+    shipped.set("messages.edited", "/lea tab");
+    var installed = new org.bukkit.configuration.file.YamlConfiguration();
+    installed.set("messages.help", "/le help");
+    installed.set("messages.list", java.util.List.of("/le msg", "/leave stays"));
+    installed.set("messages.edited", "my /le tab");
+
+    ModuleConfigs.renameOldAlias(installed, shipped, "messages.");
+
+    org.junit.jupiter.api.Assertions.assertEquals("/lea help", installed.getString("messages.help"));
+    org.junit.jupiter.api.Assertions.assertEquals(shipped.getStringList("messages.list"), installed.getStringList("messages.list"));
+    org.junit.jupiter.api.Assertions.assertEquals("my /le tab", installed.getString("messages.edited"));
+  }
 }

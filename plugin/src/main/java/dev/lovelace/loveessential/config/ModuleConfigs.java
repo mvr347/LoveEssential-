@@ -147,6 +147,7 @@ public final class ModuleConfigs {
           backup(guiFile(id), ".pre-stat-background.bak");
         fillIn("modules/" + id + "/gui.yml", gui, guiDefaults);
         adoptNewTexts(gui, previousShipped("modules/" + id + "/gui.yml"), guiDefaults, "");
+        renameOldAlias(gui, guiDefaults, "");
         repairMappedLines(gui);
         String beforeDisplay = id.equals("display") ? gui.saveToString() : null;
         String beforeNpcCommands = id.equals("npc") ? gui.saveToString() : null;
@@ -180,6 +181,8 @@ public final class ModuleConfigs {
         var previousModule = previousShipped("modules/" + id + "/" + id + ".yml");
         adoptNewTexts(module, previousModule, moduleDefaults, "messages.");
         adoptNewTexts(module, previousModule, moduleDefaults, "texts.");
+        renameOldAlias(module, moduleDefaults, "messages.");
+        renameOldAlias(module, moduleDefaults, "texts.");
         if (id.equals("scoreboard")) {
           restyleScoreboard(module, moduleDefaults, resource("legacy/scoreboard-2026-10-23.yml"));
           renameClaimsPlaceholders(module);
@@ -647,6 +650,26 @@ public final class ModuleConfigs {
       if (!(now instanceof String || now instanceof List<?>) || Objects.equals(before, now)) continue;
       if (installed.contains(key, true) && Objects.equals(installed.get(key), before)) installed.set(key, now);
     }
+  }
+
+  /**
+   * 2026-12-28: {@code /le} became {@code /lea}. A file written before the rename keeps naming the dead command, and
+   * the snapshot comparison above cannot see it. Only a text that differs from the bundled one by that name alone changes.
+   */
+  static void renameOldAlias(ConfigurationSection installed, ConfigurationSection shipped, String root) {
+    for (String key : shipped.getKeys(true)) {
+      if (!key.startsWith(root) || !installed.contains(key, true)) continue;
+      Object now = shipped.get(key);
+      Object old = null;
+      if (now instanceof String text) old = oldAlias(text);
+      else if (now instanceof List<?> list)
+        old = list.stream().map(line -> line instanceof String text ? oldAlias(text) : line).toList();
+      if (old != null && !old.equals(now) && old.equals(installed.get(key))) installed.set(key, now);
+    }
+  }
+
+  private static String oldAlias(String text) {
+    return text.replaceAll("/lea\\b", "/le");
   }
 
   private static void backup(Path file, String suffix) throws IOException {

@@ -26,6 +26,19 @@ public final class NpcPoses {
     };
   }
 
+  /**
+   * Sets a pose on a live NPC and reports whether the server took it. A mannequin only draws a few poses, and Soulshale
+   * throws for the rest (and for any pose on a plain mob), where Paper ignores or rejects them.
+   */
+  static boolean apply(org.bukkit.entity.LivingEntity entity, org.bukkit.entity.Pose pose, boolean fixed) {
+    try {
+      entity.setPose(pose, fixed);
+      return true;
+    } catch (RuntimeException rejected) {
+      return false;
+    }
+  }
+
   public static boolean valid(String name) {
     return name != null && NAMES.contains(name.toUpperCase(Locale.ROOT));
   }
