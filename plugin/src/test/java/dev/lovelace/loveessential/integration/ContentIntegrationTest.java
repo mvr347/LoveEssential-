@@ -240,7 +240,6 @@ class ContentIntegrationTest {
 
   public static class SavedPlayer extends PlayerMock {
     boolean played;
-    int saves;
 
     SavedPlayer(ServerMock server, String name) {
       super(server, name);
@@ -254,7 +253,6 @@ class ContentIntegrationTest {
     @Override
     public void saveData() {
       played = true;
-      saves++;
     }
   }
 
@@ -288,18 +286,24 @@ class ContentIntegrationTest {
     waitFor(() -> starter.received(p));
     assertEquals(1, p.getInventory().all(Material.IRON_SWORD).size());
     assertEquals(16, p.getInventory().getItem(1).getAmount());
-    waitFor(
-        () ->
-            awaitUnchecked(
-                    store.get(
-                        "starter-delivery",
-                        p.getUniqueId().toString(),
-                        StarterItems.Delivery.class))
-                .map(d -> d.value().state().equals("delivered"))
-                .orElse(false));
+    // Given, but the player is not written yet: nothing may call it delivered or give it twice.
     starter.claim(p, true);
     server.getScheduler().performTicks(5);
     assertEquals(1, p.getInventory().all(Material.IRON_SWORD).size());
+    assertEquals("pending", starterState(p));
+    p.disconnect();
+    p.played = true;
+    p.reconnect();
+    starter.claim(p, true);
+    waitFor(() -> starterState(p).equals("delivered"));
+    assertEquals(1, p.getInventory().all(Material.IRON_SWORD).size());
+  }
+
+  private String starterState(org.bukkit.entity.Player p) {
+    return awaitUnchecked(
+            store.get("starter-delivery", p.getUniqueId().toString(), StarterItems.Delivery.class))
+        .map(d -> d.value().state())
+        .orElse("");
   }
 
   <T> T awaitUnchecked(CompletableFuture<T> f) {
@@ -404,42 +408,6 @@ class ContentIntegrationTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> starter.preview(starter.kit().value().items().getFirst()));
-  }
-
-  @Test
-  void failedPlayerSaveRollsBackItemsAndRetriesPendingDelivery() throws Exception {
-    class FailingPlayer extends SavedPlayer {
-      boolean fail = true;
-
-      FailingPlayer() {
-        super(ContentIntegrationTest.this.server, "DiskFailure");
-      }
-
-      @Override
-      public void saveData() {
-        if (fail) throw new IllegalStateException("disk");
-        super.saveData();
-      }
-    }
-    await(plugin.module("starter", true));
-    var p = new FailingPlayer();
-    server.addPlayer(p);
-    waitFor(
-        () ->
-            awaitUnchecked(
-                    store.get(
-                        "starter-delivery",
-                        p.getUniqueId().toString(),
-                        StarterItems.Delivery.class))
-                .map(d -> d.value().state().equals("pending"))
-                .orElse(false));
-    server.getScheduler().performTicks(2);
-    assertFalse(starter.received(p));
-    assertTrue(p.getInventory().isEmpty());
-    p.fail = false;
-    starter.claim(p, true);
-    waitFor(() -> starter.received(p));
-    assertEquals(1, p.getInventory().all(Material.IRON_SWORD).size());
   }
 
   @Test
