@@ -343,7 +343,8 @@ public final class ScoreboardModule implements Listener, AutoCloseable {
       obj.numberFormat(NumberFormat.blank());
       drawn.remove(board);
     }
-    obj.displayName(value.title());
+    // Setting the same title again would send the objective to the client every cycle.
+    if (!value.title().equals(obj.displayName())) obj.displayName(value.title());
     rendered.add(board);
     var previous = drawn.get(board);
     if (previous != null && previous.equals(value.lines())) return;
