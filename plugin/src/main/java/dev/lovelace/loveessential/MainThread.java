@@ -62,7 +62,14 @@ public final class MainThread {
     }
   }
 
+  /** A task longer than this is named in the log: the profiler only ever shows this class. */
+  private static final long SLOW_NANOS = 40_000_000L;
+
   public void execute(Runnable task) {
+    execute(task, task.getClass());
+  }
+
+  private void execute(Runnable task, Class<?> origin) {
     if (!plugin.isEnabled() || state.stopped) return;
     if (Bukkit.isPrimaryThread()) task.run();
     else
@@ -71,7 +78,14 @@ public final class MainThread {
             .runTask(
                 plugin,
                 () -> {
-                  if (plugin.isEnabled() && !state.stopped) task.run();
+                  if (!plugin.isEnabled() || state.stopped) return;
+                  long started = System.nanoTime();
+                  task.run();
+                  long nanos = System.nanoTime() - started;
+                  if (nanos > SLOW_NANOS)
+                    plugin
+                        .getLogger()
+                        .warning("Slow main-thread task: " + nanos / 1_000_000 + " ms, from " + origin.getName());
                 });
       } catch (org.bukkit.plugin.IllegalPluginAccessException ignored) {
         state.stop();
@@ -95,7 +109,8 @@ public final class MainThread {
             } catch (Throwable error) {
               future.completeExceptionally(error);
             }
-          });
+          },
+          task.getClass());
     } catch (RuntimeException error) {
       future.completeExceptionally(error);
     }

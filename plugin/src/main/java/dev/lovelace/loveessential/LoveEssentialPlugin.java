@@ -323,6 +323,9 @@ public class LoveEssentialPlugin extends JavaPlugin {
     MainThread.require();
     dev.lovelace.loveessential.gui.MenuStyle.configure(
         new dev.lovelace.loveessential.gui.GuiSettings(this, lang));
+    var worldIds = new dev.lovelace.loveessential.world.WorldIds(getLogger());
+    worldIds.learnAll();
+    getServer().getPluginManager().registerEvents(worldIds, this);
     love = new LoveBridge();
     conditions = new ConditionEngine(love);
     actions = new ActionEngine(this, lang, love);
