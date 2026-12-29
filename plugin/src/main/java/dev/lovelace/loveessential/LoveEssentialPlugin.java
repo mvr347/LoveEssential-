@@ -384,17 +384,18 @@ public class LoveEssentialPlugin extends JavaPlugin {
         new dev.lovelace.loveessential.module.PlayerProfiles(
             this, lang, love, gameplay, store, placeholders, messages, inventories);
     placeholders.playerValues(
-        new dev.lovelace.loveessential.tab.TickValues(
-            Bukkit::getCurrentTick,
-            id -> {
-              var values = new HashMap<>(profiles.values(id));
-              values.putAll(nicknames.values(id));
-              values.putAll(revive.values(id));
-              values.putAll(displayPrefs.values(id));
-              values.putAll(secrets.values(id));
-              values.putAll(achievements.values(id));
-              return Map.copyOf(values);
-            }));
+        id ->
+            new dev.lovelace.loveessential.tab.PlayerValues(
+                java.util.List.of(
+                    source(() -> achievements.values(id), "achievements"),
+                    source(() -> secrets.values(id), "secrets"),
+                    source(() -> displayPrefs.values(id), "display_"),
+                    source(() -> revive.values(id), "revive_"),
+                    source(() -> nicknames.values(id), "nickname", "real_name"),
+                    new dev.lovelace.loveessential.tab.PlayerValues.Source(
+                        java.util.List.of(),
+                        key -> profiles.value(id, key),
+                        () -> profiles.values(id)))));
     npcs.vanish(gameplay::vanished);
     tab = new TabModule(this, lang, placeholders, visibility, main, store);
     tab.display(displayPrefs);
@@ -1021,5 +1022,10 @@ public class LoveEssentialPlugin extends JavaPlugin {
   /** Adds or removes a shared ignore entry; false means the list is not ready, retry later. */
   public boolean setIgnored(org.bukkit.entity.Player who, java.util.UUID target, boolean ignore) {
     return messages != null && messages.setIgnored(who, target, ignore);
+  }
+
+  private static dev.lovelace.loveessential.tab.PlayerValues.Source source(
+      java.util.function.Supplier<java.util.Map<String, String>> map, String... prefixes) {
+    return dev.lovelace.loveessential.tab.PlayerValues.Source.of(map, prefixes);
   }
 }

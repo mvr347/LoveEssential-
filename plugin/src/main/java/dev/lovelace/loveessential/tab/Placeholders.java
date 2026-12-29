@@ -92,26 +92,101 @@ public final class Placeholders {
     return playerValues.apply(id);
   }
 
+  private static final Set<String> BUILT_IN =
+      Set.of(
+          "player", "viewer", "world", "online", "visible_online", "max_players", "ping", "clan_tag",
+          "territory", "reputation", "nickname", "real_name", "afk", "clan", "suffix", "papi",
+          "condition", "animation");
+
   /**
-   * The player's values as one resolver that looks a tag up when a template asks for it. A resolver per
-   * value for every rendered line was most of the TAB's main-thread time.
+   * Every tag of a rendered line behind one resolver that works only for the tags a template uses.
+   * Building a resolver per tag for every line was a large part of the TAB's main-thread time. Built-in
+   * tags come before the player's values of the same name.
    */
-  private TagResolver values(UUID id) {
+  private TagResolver tags(
+      Player viewer, Player target, int depth, Set<DisplayPrefs.Element> hidden) {
     return new TagResolver() {
       @Override
       public Tag resolve(
           String name,
-          net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue arguments,
+          net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue args,
           net.kyori.adventure.text.minimessage.Context context) {
-        String value = playerValues.apply(id).get(name);
-        return value == null ? null : Tag.selfClosingInserting(Component.text(value));
+        if (!BUILT_IN.contains(name)) {
+          String value = playerValues.apply(target.getUniqueId()).get(name);
+          return value == null ? null : Tag.selfClosingInserting(Component.text(value));
+        }
+        return switch (name) {
+          case "player" -> text(target.getName());
+          case "viewer" -> text(viewer.getName());
+          case "world" -> text(target.getWorld().getName());
+          case "online", "visible_online" ->
+              text(Long.toString(Bukkit.getOnlinePlayers().stream().filter(viewer::canSee).count()));
+          case "max_players" -> text(Integer.toString(Bukkit.getMaxPlayers()));
+          case "ping" -> text(Integer.toString(target.getPing()));
+          case "clan_tag" ->
+              text(hidden.contains(DisplayPrefs.Element.CLAN_TAG) ? "" : love.clan(target).orElse(""));
+          case "territory" -> text(love.territory(target));
+          case "reputation" -> {
+            var reputation = love.reputation(target);
+            yield text(reputation.isPresent() ? Integer.toString(reputation.getAsInt()) : "");
+          }
+          case "nickname" -> Tag.inserting(nickname.apply(target));
+          case "real_name" -> Tag.selfClosingInserting(Component.text(target.getName()));
+          case "afk" ->
+              Tag.inserting(afk.test(target) ? lang.render("tab.status.afk") : Component.empty());
+          case "clan" ->
+              Tag.inserting(
+                  hidden.contains(DisplayPrefs.Element.CLAN_TAG)
+                      ? Component.empty()
+                      : ClanFormat.apply(mm, clanFormat(), love.clan(target).orElse("")));
+          case "suffix" ->
+              Tag.inserting(
+                  hidden.contains(DisplayPrefs.Element.SUFFIX)
+                      ? Component.empty()
+                      : legacyOrMini(papi(viewer, target, "%lovesubnames_current%")));
+          case "papi" -> {
+            String id = args.popOr("identifier").value();
+            String fallback = args.hasNext() ? args.pop().value() : "";
+            String token = "%" + id + "%", value = replaced(token, papi(viewer, target, token));
+            yield Tag.inserting(
+                value == null || value.isBlank() || value.equals(token)
+                    ? Component.text(fallback)
+                    : legacyOrMini(value));
+          }
+          case "condition" ->
+              Tag.inserting(
+                  conditionText(args.popOr("condition name").value(), viewer, target, depth, hidden));
+          case "animation" -> {
+            var animation = animation(args.popOr("animation name").value());
+            yield Tag.inserting(
+                animation.frames().isEmpty()
+                    ? Component.empty()
+                    : renderText(
+                        animation.frames()
+                            .get(
+                                TabAnimations.frame(
+                                    System.currentTimeMillis(),
+                                    animation.intervalMillis(),
+                                    animation.frames().size())),
+                        viewer,
+                        target,
+                        depth + 1,
+                        hidden));
+          }
+          default -> null;
+        };
       }
 
       @Override
       public boolean has(String name) {
-        return playerValues.apply(id).containsKey(name);
+        return BUILT_IN.contains(name)
+            || playerValues.apply(target.getUniqueId()).containsKey(name);
       }
     };
+  }
+
+  private static Tag text(String value) {
+    return Tag.inserting(Component.text(value));
   }
 
   public List<Component> renderLines(String key, Player viewer, Player target) {
@@ -409,109 +484,7 @@ public final class Placeholders {
                   }
                 });
     template = TabSyntax.tokens(legacyColors() ? TabSyntax.legacy(template) : template);
-    var b = TagResolver.builder();
-    Map<String, java.util.function.Supplier<String>> variables =
-        Map.ofEntries(
-            Map.entry("player", target::getName),
-            Map.entry("viewer", viewer::getName),
-            Map.entry("world", () -> target.getWorld().getName()),
-            Map.entry(
-                "online",
-                () ->
-                    Long.toString(
-                        Bukkit.getOnlinePlayers().stream().filter(viewer::canSee).count())),
-            Map.entry(
-                "visible_online",
-                () ->
-                    Long.toString(
-                        Bukkit.getOnlinePlayers().stream().filter(viewer::canSee).count())),
-            Map.entry("max_players", () -> Integer.toString(Bukkit.getMaxPlayers())),
-            Map.entry("ping", () -> Integer.toString(target.getPing())),
-            Map.entry(
-                "clan_tag",
-                () ->
-                    hidden.contains(DisplayPrefs.Element.CLAN_TAG)
-                        ? ""
-                        : love.clan(target).orElse("")),
-            Map.entry("territory", () -> love.territory(target)),
-            Map.entry(
-                "reputation",
-                () -> {
-                  var reputation = love.reputation(target);
-                  return reputation.isPresent() ? Integer.toString(reputation.getAsInt()) : "";
-                }));
-    b.resolver(values(target.getUniqueId()));
-    variables.forEach(
-        (key, supplier) ->
-            b.resolver(
-                TagResolver.resolver(
-                    key, (args, context) -> Tag.inserting(Component.text(supplier.get())))));
-    b.resolver(
-        TagResolver.resolver("nickname", (args, context) -> Tag.inserting(nickname.apply(target))));
-    b.resolver(Placeholder.unparsed("real_name", target.getName()));
-    b.resolver(
-        TagResolver.resolver(
-            "afk",
-            (args, context) ->
-                Tag.inserting(
-                    afk.test(target) ? lang.render("tab.status.afk") : Component.empty())));
-    b.resolver(
-        TagResolver.resolver(
-            "clan",
-            (args, context) ->
-                Tag.inserting(
-                    hidden.contains(DisplayPrefs.Element.CLAN_TAG)
-                        ? Component.empty()
-                        : ClanFormat.apply(mm, clanFormat(), love.clan(target).orElse("")))));
-    b.resolver(
-        TagResolver.resolver(
-            "suffix",
-            (args, context) ->
-                Tag.inserting(
-                    hidden.contains(DisplayPrefs.Element.SUFFIX)
-                        ? Component.empty()
-                        : legacyOrMini(papi(viewer, target, "%lovesubnames_current%")))));
-    b.resolver(
-        TagResolver.resolver(
-            "papi",
-            (args, context) -> {
-              String id = args.popOr("identifier").value();
-              String fallback = args.hasNext() ? args.pop().value() : "";
-              String token = "%" + id + "%", value = replaced(token, papi(viewer, target, token));
-              return Tag.inserting(
-                  value == null || value.isBlank() || value.equals(token)
-                      ? Component.text(fallback)
-                      : legacyOrMini(value));
-            }));
-    b.resolver(
-        TagResolver.resolver(
-            "condition",
-            (args, context) -> {
-              String name = args.popOr("condition name").value();
-              return Tag.inserting(conditionText(name, viewer, target, depth, hidden));
-            }));
-    b.resolver(
-        TagResolver.resolver(
-            "animation",
-            (args, context) -> {
-              String name = args.popOr("animation name").value();
-              var animation = animation(name);
-              return Tag.inserting(
-                  animation.frames().isEmpty()
-                      ? Component.empty()
-                      : renderText(
-                          animation.frames()
-                              .get(
-                                  TabAnimations.frame(
-                                      System.currentTimeMillis(),
-                                      animation.intervalMillis(),
-                                      animation.frames().size())),
-                          viewer,
-                          target,
-                          depth + 1,
-                          hidden));
-            }));
-    Component rendered = mm.deserialize(template, b.build());
+    Component rendered = mm.deserialize(template, tags(viewer, target, depth, hidden));
     return template.contains("<head:") ? PlayerHeads.resolve(rendered) : rendered;
   }
 

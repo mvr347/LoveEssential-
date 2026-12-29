@@ -99,6 +99,7 @@ public final class TabSyntax {
 
   /** {@code %name%} tokens as {@code <papi:'name'>}; text outside tokens is untouched. */
   public static String tokens(String template) {
+    if (template.indexOf('%') < 0) return template;
     return TOKEN.matcher(template).replaceAll(m -> Matcher.quoteReplacement("<papi:'" + m.group(1) + "'>"));
   }
 
