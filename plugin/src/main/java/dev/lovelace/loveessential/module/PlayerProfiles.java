@@ -217,22 +217,31 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
                 1);
   }
 
+  /** One value of {@link #values} without copying the whole set; null for an unknown key. */
+  public String value(UUID id, String key) {
+    if (key.startsWith("profile_") || key.startsWith("activity_")) {
+      var own = privacy.values(id);
+      if (key.equals("profile_visibility_label")) return visibilityLabel(own.get("profile_visible"));
+      if (key.equals("activity_visibility_label")) return visibilityLabel(own.get("activity_enabled"));
+      var found = own.get(key);
+      if (found != null) return found;
+    }
+    return snapshots.getOrDefault(id, Map.of()).get(key);
+  }
+
+  private String visibilityLabel(String visible) {
+    return lang.text(
+        Boolean.parseBoolean(visible)
+            ? "profile-menu.visibility-public"
+            : "profile-menu.visibility-private");
+  }
+
   /** Immutable snapshots make numeric/identity PAPI placeholders safe for async consumers. */
   public Map<String, String> values(UUID id) {
     var result = new HashMap<>(snapshots.getOrDefault(id, Map.of()));
     result.putAll(privacy.values(id));
-    result.put(
-        "profile_visibility_label",
-        lang.text(
-            Boolean.parseBoolean(result.get("profile_visible"))
-                ? "profile-menu.visibility-public"
-                : "profile-menu.visibility-private"));
-    result.put(
-        "activity_visibility_label",
-        lang.text(
-            Boolean.parseBoolean(result.get("activity_enabled"))
-                ? "profile-menu.visibility-public"
-                : "profile-menu.visibility-private"));
+    result.put("profile_visibility_label", visibilityLabel(result.get("profile_visible")));
+    result.put("activity_visibility_label", visibilityLabel(result.get("activity_enabled")));
     return Map.copyOf(result);
   }
 
