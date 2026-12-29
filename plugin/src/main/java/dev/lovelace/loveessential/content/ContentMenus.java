@@ -642,7 +642,7 @@ public final class ContentMenus implements Listener, AutoCloseable {
 
   /**
    * Categories come from {@code crafting.guide.categories} (id: name, icon, namespaces, recipes), so the owner can add their own;
-   * without that section the built-in ones apply. Whatever no category claims still gets one category per namespace, and
+   * without that section the built-in ones apply. Whatever no category claims goes into one "other" category, and
    * {@code crafting.guide.excluded-namespaces} (default deluxecombat) hides other plugins' crafts altogether.
    */
   private List<GuideCategory> guideCategories(List<GuideEntry> all) {
@@ -670,7 +670,7 @@ public final class ContentMenus implements Listener, AutoCloseable {
       }
     } else {
       defs.add(new GuideDef("claims", "Приваты", Material.LODESTONE, Set.of("loveclaims", "loveclans"), Set.of()));
-      defs.add(new GuideDef("brewing", "Пивоварение", Material.BREWING_STAND, Set.of("lovebrew"), Set.of()));
+      defs.add(new GuideDef("brewing", "Пивоварение", Material.BREWING_STAND, Set.of("lovebrewing", "lovebrew"), Set.of()));
       defs.add(new GuideDef("tweaks", "Разное", Material.NETHER_STAR, Set.of("lovetweaks"), Set.of()));
       defs.add(new GuideDef("server", "Крафты сервера", Material.CRAFTING_TABLE, Set.of(plugin.getName().toLowerCase(Locale.ROOT)), Set.of()));
     }
@@ -685,9 +685,10 @@ public final class ContentMenus implements Listener, AutoCloseable {
         }
       if (!list.isEmpty()) out.add(new GuideCategory(d.id(), d.name(), d.icon(), list));
     }
-    var rest = new TreeMap<String, List<GuideEntry>>();
-    for (var e : pool) if (!claimed.contains(e)) rest.computeIfAbsent(e.source(), k -> new ArrayList<>()).add(e);
-    rest.forEach((ns, list) -> out.add(new GuideCategory("ns:" + ns, ns, Material.CRAFTING_TABLE, list)));
+    // Plugin namespaces are never shown to players (owner, 2026-12-29): everything unclaimed shares one category.
+    var rest = new ArrayList<GuideEntry>();
+    for (var e : pool) if (!claimed.contains(e)) rest.add(e);
+    if (!rest.isEmpty()) out.add(new GuideCategory("other", "Другое", Material.CRAFTING_TABLE, rest));
     return out;
   }
 
@@ -746,13 +747,13 @@ public final class ContentMenus implements Listener, AutoCloseable {
       var list = loose.getChoiceList();
       for (int i = 0; i < list.size() && i < 9; i++) grid[i] = choiceIcon(list.get(i));
     }
-    for (int i = 0; i < 9; i++) if (grid[i] != null) item(v, GUIDE_GRID[i], grid[i], click -> {});
+    for (int i = 0; i < 9; i++)
+      if (grid[i] != null) item(v, GUIDE_GRID[i], guideIngredient(e, grid[i]), click -> {});
     var result = e.result().clone();
     var meta = result.getItemMeta();
     if (meta != null) {
       var lore = new ArrayList<Component>(meta.lore() == null ? List.of() : meta.lore());
       lore.add(lang.render("gui.separator"));
-      lore.add(lang.render("content.guide-source", Map.of("source", e.source())));
       lore.add(lang.render("content.guide-counter", Map.of("n", String.valueOf(at + 1), "total", String.valueOf(entries.size()))));
       meta.lore(lore);
       result.setItemMeta(meta);
@@ -789,6 +790,28 @@ public final class ContentMenus implements Listener, AutoCloseable {
           guide(p, backCommand, categories.get(Math.floorMod(current + step, categories.size())).id(), 0);
         });
     MenuStyle.open(p, v.inventory);
+  }
+
+  /**
+   * A recipe matched by material may really need a custom item (Soulshale has no exact choices). The plugin that owns the
+   * recipe can say so with {@code ItemStack craftGuideIngredient(String recipeKey, Material shown)}.
+   */
+  private ItemStack guideIngredient(GuideEntry entry, ItemStack shown) {
+    if (entry.recipe() == null) return shown;
+    for (var owner : Bukkit.getPluginManager().getPlugins()) {
+      if (!owner.getName().equalsIgnoreCase(entry.source())) continue;
+      try {
+        var hook = owner.getClass().getMethod("craftGuideIngredient", String.class, Material.class);
+        var key = ((Keyed) entry.recipe()).getKey().getKey();
+        return hook.invoke(owner, key, shown.getType()) instanceof ItemStack real ? real : shown;
+      } catch (NoSuchMethodException none) {
+        return shown;
+      } catch (ReflectiveOperationException | RuntimeException failure) {
+        plugin.getLogger().warning("craftGuideIngredient " + owner.getName() + ": " + failure);
+        return shown;
+      }
+    }
+    return shown;
   }
 
   /** The first option of a choice; the lore says when other items fit as well. Null for an empty cell. */
