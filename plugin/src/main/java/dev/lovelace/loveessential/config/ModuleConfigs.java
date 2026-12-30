@@ -181,6 +181,7 @@ public final class ModuleConfigs {
         var previousModule = previousShipped("modules/" + id + "/" + id + ".yml");
         adoptNewTexts(module, previousModule, moduleDefaults, "messages.");
         adoptNewTexts(module, previousModule, moduleDefaults, "texts.");
+        addNewCatalogEntries(module, previousModule, moduleDefaults);
         renameOldAlias(module, moduleDefaults, "messages.");
         renameOldAlias(module, moduleDefaults, "texts.");
         if (id.equals("scoreboard")) {
@@ -649,6 +650,26 @@ public final class ModuleConfigs {
       Object before = previous.get(key);
       if (!(now instanceof String || now instanceof List<?>) || Objects.equals(before, now)) continue;
       if (installed.contains(key, true) && Objects.equals(installed.get(key), before)) installed.set(key, now);
+    }
+  }
+
+  /**
+   * 2026-12-30: the {@code catalog} of a module is never filled from the bundled file, so entries added by an update
+   * did not reach a live server. An entry is added only when the previous version did not ship it: one the
+   * administrator deleted stays deleted. Without a snapshot of the previous version nothing is added.
+   */
+  static void addNewCatalogEntries(
+      ConfigurationSection installed, ConfigurationSection previous, ConfigurationSection shipped) {
+    var known = previous.getConfigurationSection("catalog");
+    var entries = shipped.getConfigurationSection("catalog");
+    var target = installed.getConfigurationSection("catalog");
+    if (known == null || entries == null || target == null) return;
+    for (String id : entries.getKeys(false)) {
+      var entry = entries.getConfigurationSection(id);
+      if (entry == null || known.contains(id) || target.contains(id)) continue;
+      var added = target.createSection(id);
+      for (String key : entry.getKeys(true))
+        if (!entry.isConfigurationSection(key)) added.set(key, entry.get(key));
     }
   }
 

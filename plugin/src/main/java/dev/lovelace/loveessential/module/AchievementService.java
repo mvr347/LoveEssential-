@@ -23,6 +23,7 @@ import org.bukkit.Sound;
 import org.bukkit.Statistic;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -323,6 +324,15 @@ public final class AchievementService implements Achievements, Listener, AutoClo
     else set(player, event.metric(), event.value());
   }
 
+  /** Nothing publishes {@code deaths}; the statistic is up to date one tick after the death. */
+  @EventHandler
+  public void death(PlayerDeathEvent event) {
+    var player = event.getEntity();
+    Bukkit.getScheduler().runTask(plugin, () -> {
+      if (player.isOnline()) playTime(player);
+    });
+  }
+
   @EventHandler
   public void revive(ReviveEvent event) {
     if (event.getReviver() != null) progress(event.getReviver().getUniqueId(), "revive.saved", 1);
@@ -335,6 +345,7 @@ public final class AchievementService implements Achievements, Listener, AutoClo
   private void playTime(Player p) {
     if (!states.containsKey(p.getUniqueId())) return;
     set(p.getUniqueId(), "play.hours", p.getStatistic(Statistic.PLAY_ONE_MINUTE) / (double) TICKS_PER_HOUR);
+    set(p.getUniqueId(), "deaths", p.getStatistic(Statistic.DEATHS));
   }
 
   /** Daily join counters: {@code join.days} (distinct days) and {@code join.streak} (days in a row). */

@@ -51,4 +51,20 @@ class AdoptNewTextsTest {
     org.junit.jupiter.api.Assertions.assertEquals(shipped.getStringList("messages.list"), installed.getStringList("messages.list"));
     org.junit.jupiter.api.Assertions.assertEquals("my /le tab", installed.getString("messages.edited"));
   }
+
+  @Test
+  void onlyCatalogEntriesNewInThisVersionAreAdded() throws Exception {
+    var previous = yaml("catalog:\n  old: {name: a}\n  deleted: {name: b}\n");
+    var shipped = yaml("catalog:\n  old: {name: a}\n  deleted: {name: b}\n  fresh: {name: c, trigger: {type: counter}}\n");
+    var installed = yaml("catalog:\n  old: {name: mine}\n");
+
+    ModuleConfigs.addNewCatalogEntries(installed, previous, shipped);
+
+    assertEquals("mine", installed.getString("catalog.old.name"));
+    assertEquals("counter", installed.getString("catalog.fresh.trigger.type"));
+    assertEquals(false, installed.contains("catalog.deleted"));
+
+    ModuleConfigs.addNewCatalogEntries(installed, new YamlConfiguration(), yaml("catalog:\n  other: {name: d}\n"));
+    assertEquals(false, installed.contains("catalog.other"));
+  }
 }

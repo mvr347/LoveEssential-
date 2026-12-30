@@ -619,6 +619,46 @@ catalog:
     hint: 'Помнит ли он тебя?'
     description: 'Вы вернулись к NPC через месяц и больше и снова с ним заговорили.'
     trigger: {type: manual}
+  behavior_kind_6:
+    category: play
+    rarity: EPIC
+    name: 'Душа сервера'
+    description: 'Достигните высшего уровня доброго стиля игры.'
+    reward-text: 'Оформление входа и выхода «Добрая душа»'
+    trigger: {type: counter, key: behavior.playstyle.level, at-least: 6}
+  behavior_fierce_6:
+    category: duel
+    rarity: EPIC
+    name: 'Гроза округи'
+    description: 'Достигните самого агрессивного стиля игры.'
+    reward-text: 'Оформление входа и выхода «Гроза округи»'
+    trigger: {type: counter, key: behavior.aggression.level, at-least: 6}
+  contract_fulfilled_50:
+    category: craft
+    rarity: EPIC
+    name: 'Мастер на все руки'
+    description: 'Выполните 50 контрактов других игроков.'
+    trigger: {type: counter, key: contracts.player.fulfilled, at-least: 50}
+  rift_25:
+    category: play
+    rarity: LEGENDARY
+    name: 'Повелитель разломов'
+    description: 'Запечатайте 25 трещин.'
+    trigger: {type: counter, key: rift.sealed, at-least: 25}
+  carriage_100:
+    category: play
+    rarity: EPIC
+    name: 'Вечный странник'
+    description: 'Проедьте с возничим 100 раз.'
+    reward-text: 'Оформление входа и выхода «Странник дорог»'
+    trigger: {type: counter, key: carriage.rides, at-least: 100}
+  elements_master:
+    category: play
+    rarity: LEGENDARY
+    name: 'Укротитель стихий'
+    description: 'Получите «Хранитель небес» и «Страж разлома».'
+    reward-text: 'Оформление входа и выхода «Укротитель стихий»'
+    trigger: {type: all-of, ids: [meteor_10, rift_10]}
   secret_midnight_hunt:
     category: secret
     rarity: EPIC

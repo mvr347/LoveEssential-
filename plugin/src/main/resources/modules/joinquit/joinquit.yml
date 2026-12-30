@@ -144,3 +144,31 @@ styles:
     achievement: activities_won_50
     join: '<yellow>✦ <gray>Чемпион <white><player> <gray>выходит на арену под овации.'
     quit: '<yellow>✦ <gray>Чемпион <white><player> <gray>уходит с кубком.'
+  kind_soul:
+    name: Добрая душа
+    icon: POPPY
+    permission: ''
+    achievement: behavior_kind_6
+    join: '<green>✦ <white><player> <green>заглянул на огонёк. Всем станет чуть теплее.'
+    quit: '<green>✦ <white><player> <green>ушёл, пожелав всем доброго пути.'
+  menace:
+    name: Гроза округи
+    icon: IRON_AXE
+    permission: ''
+    achievement: behavior_fierce_6
+    join: '<red>⚔ <white><player> <red>вышел на тропу. Берегите головы.'
+    quit: '<red>⚔ <white><player> <red>убрал клинок. Пока можно выдохнуть.'
+  roamer:
+    name: Странник дорог
+    icon: COMPASS
+    permission: ''
+    achievement: carriage_100
+    join: '<aqua>⚓ <white><player> <aqua>прибыл издалека.'
+    quit: '<aqua>⚓ <white><player> <aqua>снова отправился в дорогу.'
+  tamer:
+    name: Укротитель стихий
+    icon: NETHER_STAR
+    permission: ''
+    achievement: elements_master
+    join: '<gold>☾ <white><player> <gold>вернулся, и стихии притихли.'
+    quit: '<gold>☾ <white><player> <gold>ушёл. Небо опять без присмотра.'
