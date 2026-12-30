@@ -325,19 +325,33 @@ public final class NpcService implements Listener, AutoCloseable {
     return save(npc, expected, "api");
   }
 
+  private Optional<String> pinnedSkin(NpcDefinition n) {
+    var section = plugin.getConfig().getConfigurationSection("npc.pinned-skins");
+    if (section == null) return Optional.empty();
+    return NpcSkins.pinned(
+        section.getValues(false),
+        net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+            .serialize(displayName(n)),
+        n.settings());
+  }
+
   public CompletableFuture<NpcDefinition> save(NpcDefinition npc, long expected, String actor) {
     MainThread.require();
-    validate(npc, Bypass.activeActor(actor));
+    // Another plugin recreates its NPC with whatever skin it remembers: the pinned one wins then.
+    if ("provider".equals(actor) && !definitions.containsKey(npc.id()))
+      npc = NpcSkins.apply(npc, pinnedSkin(npc));
+    var checked = npc;
+    validate(checked, Bypass.activeActor(actor));
     return store
-        .saveNpc(npc.id(), expected, npc.revision(expected + 1), actor)
+        .saveNpc(checked.id(), expected, checked.revision(expected + 1), actor)
         .thenCompose(
             result ->
                 main.call(
                     () -> {
-                      var saved = npc.revision(result.revision());
-                      numbers.put(npc.id(), result.number());
-                      var previous = definitions.put(npc.id(), saved);
-                      remove(npc.id());
+                      var saved = checked.revision(result.revision());
+                      numbers.put(checked.id(), result.number());
+                      var previous = definitions.put(checked.id(), saved);
+                      remove(checked.id());
                       Bukkit.getPluginManager().callEvent(new NpcChangedEvent(previous, saved));
                       return saved;
                     }));
@@ -731,6 +745,8 @@ public final class NpcService implements Listener, AutoCloseable {
               ? lang.render(n.option("description-key", ""))
               : null);
       String skin = n.option("skin", "");
+      // An NPC that was created without any skin (the LoveShops landlord) takes the pinned one.
+      if (skin.isBlank() && n.option("skin-value", "").isBlank()) skin = pinnedSkin(n).orElse("");
       if (!n.option("skin-value", "").isBlank()) {
         var profile = ResolvableProfile.resolvableProfile();
         profile.addProperty(
