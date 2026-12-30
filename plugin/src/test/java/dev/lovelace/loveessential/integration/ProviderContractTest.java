@@ -14,6 +14,7 @@ import dev.lovelace.lovecore.api.npc.NpcSpec;
 import dev.lovelace.lovecore.api.presence.PresenceOracle;
 import dev.lovelace.lovecore.api.presence.SkinTexture;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -287,6 +288,15 @@ class ProviderContractTest implements Listener {
     assertEquals("true", stored.settings().get("look-at"));
     assertTrue(provider().byKey(handle.key()).isPresent());
     assertTrue(provider().byKey("missing").isEmpty());
+  }
+
+  @Test
+  void aRecreatedShopNpcGetsItsPinnedSkinInsteadOfTheStaleOne() throws Exception {
+    var handle =
+        provider()
+            .create(NpcSpec.at(Component.text("Феодал"), here()).withSkinName("Ada123"));
+    waitFor(() -> handle.skinName().filter("Acesahn"::equals).isPresent());
+    assertEquals(Optional.of("Acesahn"), handle.skinName());
   }
 
   @Test

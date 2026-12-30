@@ -14,6 +14,25 @@ allowed-types:
 - WOLF
 - IRON_GOLEM
 - ALLAY
+# 2026-12-30 (владелец): скины, закреплённые за NPC. Ключ - имя NPC без цветов или «tag:метка=значение» (метка надёжнее имени).
+# Когда плагин (LoveShops и т.п.) создаёт NPC заново, закреплённый скин заменяет тот, что прислал плагин. NPC без скина получает его при появлении.
+# Команда /npc set skin после создания по-прежнему меняет скин. Пустое значение отключает запись.
+pinned-skins:
+  Дуэлянт: HaritzBalu
+  Гильдмастер: RavenRock_101
+  Ремесленник: Nitoad
+  Охотник: Akhilleos
+  Трактирщик: Indiego34
+  Контрактщик: Ocnarff16
+  Глашатай: Sket_chy
+  Счётовод: Barrelrider_97
+  'tag:loveshops_type=banker': Barrelrider_97
+  Комиссионер: TheIndaco
+  'tag:loveshops_type=commissioner': TheIndaco
+  Феодал: Acesahn
+  'tag:loveshops_feudal=true': Acesahn
+  Странник: Wanderer
+  'tag:loveshops_type=wanderer': Wanderer
 max-definitions: 1000
 max-active: 200
 max-route-points: 128
