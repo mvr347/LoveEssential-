@@ -12,7 +12,6 @@ messages:
     recipes-title: <gold>Рецепты королевства
     guide-title: <gold>Справочник крафтов
     guide-preview: <gold>Крафт <white><id>
-    guide-source: '<dark_gray>Источник: <gray><source>'
     guide-counter: '<dark_gray>Крафт <white><n><dark_gray> из <white><total>'
     guide-category: '<gold>Категория <dark_gray>| <white><name>'
     guide-category-count: '<dark_gray>Категория <white><n><dark_gray> из <white><total>'
