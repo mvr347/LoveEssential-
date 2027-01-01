@@ -713,9 +713,9 @@ menus:
             lore:
             - <dark_gray>Подробности категории
             - ''
-            - '<gray>Налог сервера: <tax_rate>%'
-            - '<gray>Налог на обмен: <trade_tax_rate>%'
-            - '<gray>Налог трейдов: <trades_tax_percent>%'
+            - '<gray>Налог у NPC: <tax_rate>%'
+            - '<gray>Налог на рынке лавок: <trade_tax_rate>%'
+            - '<gray>Налог на обмен: <trades_tax_percent>%'
             - '<gray>Комиссия банкира: <banker_fee>%'
             - '<gray>Бонус скупщика: <buyer_bonus>%'
             - '<gray>Сделок с жителями: <villager_trades>'

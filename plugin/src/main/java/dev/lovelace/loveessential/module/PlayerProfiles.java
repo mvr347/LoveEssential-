@@ -400,7 +400,8 @@ public final class PlayerProfiles implements Listener, AutoCloseable {
     m.put("bell_rings", "" + p.getStatistic(Statistic.BELL_RING));
     m.put("shield_blocked", number(p.getStatistic(Statistic.DAMAGE_BLOCKED_BY_SHIELD) / 10.0));
     m.put("target_hits", "" + p.getStatistic(Statistic.TARGET_HIT));
-    // The server tax rates, in percent: for trading with the server and between players.
+    // LoveCore tax rates in percent: NPC purchases and the stall market. The player-trade tax is
+    // %lovetrades_tax_percent%, read as trades_tax_percent.
     love.service(dev.lovelace.lovecore.api.economy.TaxOracle.class)
         .ifPresent(
             tax -> {
