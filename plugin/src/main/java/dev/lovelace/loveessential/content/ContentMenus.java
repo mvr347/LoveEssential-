@@ -46,6 +46,14 @@ public final class ContentMenus implements Listener, AutoCloseable {
       return clicks;
     }
 
+    /** A Back for a menu with no parent in the chain; the shared layout removes any Back it does not know. */
+    Runnable back;
+
+    @Override
+    public Runnable guiBack() {
+      return back;
+    }
+
     public void guiPut(int slot, Runnable action) {
       clicks.put(slot, click -> action.run());
     }
@@ -710,18 +718,15 @@ public final class ContentMenus implements Listener, AutoCloseable {
     // The background is the artwork: nothing but the guide's own controls may stand on it.
     v.inventory.clear();
     v.clicks.clear();
-    if (!backCommand.isBlank())
-      put(
-          v,
-          GUIDE_BACK,
-          Material.ARROW,
-          "common.back",
-          e -> {
-            guideSound(p, Sound.UI_BUTTON_CLICK, 1f);
-            p.closeInventory();
-            Bukkit.getScheduler()
-                .runTask(plugin, () -> p.performCommand(backCommand.startsWith("/") ? backCommand.substring(1) : backCommand));
-          });
+    if (!backCommand.isBlank()) {
+      v.back = () -> {
+        guideSound(p, Sound.UI_BUTTON_CLICK, 1f);
+        p.closeInventory();
+        Bukkit.getScheduler()
+            .runTask(plugin, () -> p.performCommand(backCommand.startsWith("/") ? backCommand.substring(1) : backCommand));
+      };
+      put(v, GUIDE_BACK, Material.ARROW, "common.back", e -> v.back.run());
+    }
     put(v, GUIDE_CLOSE, Material.BARRIER, "gui.close", e -> {
       guideSound(p, Sound.BLOCK_CHEST_CLOSE, 1.2f);
       p.closeInventory();
