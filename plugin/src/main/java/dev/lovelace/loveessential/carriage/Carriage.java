@@ -625,13 +625,18 @@ public final class Carriage implements Listener, AutoCloseable {
     try {
       var at = r.route.to().location();
       platform
-          .loadChunk(at.getWorld(), at.getBlockX() >> 4, at.getBlockZ() >> 4, false)
+          // With generation: the server core can answer a load without it with no chunk for a saved one.
+          .loadChunk(at.getWorld(), at.getBlockX() >> 4, at.getBlockZ() >> 4, true)
           .whenComplete(
               (chunk, error) ->
                   main.execute(
                       () -> {
                         if (r.settled) return;
                         try {
+                          if (error != null || chunk == null) {
+                            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                                "Возничий, маршрут " + r.route.id() + ": чанк прибытия не загрузился", error);
+                          }
                           if (error != null
                               || chunk == null
                               || !valid(r)

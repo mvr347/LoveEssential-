@@ -484,6 +484,7 @@ public final class NpcWizard implements Listener, AutoCloseable {
                     () -> {
                       if (!p.isOnline()) return;
                       if (error != null) {
+                        plugin.getLogger().log(java.util.logging.Level.WARNING, "NPC draft could not be parked", error);
                         lang.send(p, "errors.storage");
                         return;
                       }
@@ -1037,14 +1038,17 @@ public final class NpcWizard implements Listener, AutoCloseable {
     if (waitAutosave(p, w, () -> save(p))) return;
     w.busy = true;
     var snapshot = w.draft;
-    store
-        .save("draft", w.key, w.revision, snapshot, p.getUniqueId().toString())
+    // Kept in rawSave: park() and quit() take the draft revision from it, and a stale one is a conflict.
+    w.rawSave =
+        store.save("draft", w.key, w.revision, snapshot, p.getUniqueId().toString());
+    w.rawSave
         .whenComplete(
             (rev, error) ->
                 main.execute(
                     () -> {
                       w.busy = false;
                       if (error != null) {
+                        plugin.getLogger().log(java.util.logging.Level.WARNING, "NPC draft could not be saved", error);
                         lang.send(p, "errors.storage");
                         return;
                       }
