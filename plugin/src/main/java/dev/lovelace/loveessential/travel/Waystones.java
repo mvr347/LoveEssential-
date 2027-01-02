@@ -2170,13 +2170,22 @@ public final class Waystones implements Listener, AutoCloseable {
     var at = f.destination.arrival().location();
     try {
       platform
-          .loadChunk(at.getWorld(), at.getBlockX() >> 4, at.getBlockZ() >> 4, false)
+          // With generation: the server core can answer a load without it with no chunk for a saved one.
+          .loadChunk(at.getWorld(), at.getBlockX() >> 4, at.getBlockZ() >> 4, true)
           .whenComplete(
               (chunk, error) ->
                   main.execute(
                       () -> {
                         if (f.settled) return;
                         try {
+                          if (error != null || chunk == null) {
+                            plugin
+                                .getLogger()
+                                .log(
+                                    java.util.logging.Level.WARNING,
+                                    "Путевой столб " + f.destination.id() + ": чанк прибытия не загрузился",
+                                    error);
+                          }
                           if (error != null
                               || chunk == null
                               || !valid(f)

@@ -144,8 +144,9 @@ class WaystonesIntegrationTest {
         travel,
         new TeleportPlatform() {
           public CompletableFuture<Chunk> loadChunk(World w, int x, int z, boolean generate) {
-            assertFalse(generate);
-            return chunk != null ? chunk : CompletableFuture.completedFuture(w.getChunkAt(x, z));
+            if (chunk != null) return chunk;
+            // Open Bukkit Layer answers a load without generation with no chunk for some saved, unloaded chunks.
+            return CompletableFuture.completedFuture(generate ? w.getChunkAt(x, z) : null);
           }
 
           public boolean standable(Location at) {

@@ -218,6 +218,43 @@ class NpcSelectedCommandsTest {
   }
 
   @Test
+  void aManuallySavedDraftDoesNotBlockEditingAnotherNpc() throws Exception {
+    var field = LoveEssentialPlugin.class.getDeclaredField("wizard");
+    field.setAccessible(true);
+    var wizard = (dev.lovelace.loveessential.wizard.NpcWizard) field.get(plugin);
+    select(first);
+    server.dispatchCommand(admin, "npc edit");
+    waitFor(() -> wizard.editing(admin));
+    admin.teleport(new org.bukkit.Location(admin.getWorld(), 30, 70, 40));
+    server.dispatchCommand(admin, "npc here");
+    drain(admin);
+    server.dispatchCommand(admin, "npc save");
+    var seen = new ArrayList<Component>();
+    waitFor(() -> {
+      seen.addAll(drain(admin));
+      return !seen.isEmpty();
+    });
+    select(second);
+    server.dispatchCommand(admin, "npc edit");
+    waitFor(() -> second.id().equals(editedNpc(wizard)));
+    assertFalse(plain(drain(admin)).contains("Не удалось сохранить"));
+  }
+
+  String editedNpc(dev.lovelace.loveessential.wizard.NpcWizard wizard) {
+    try {
+      var sessions = wizard.getClass().getDeclaredField("sessions");
+      sessions.setAccessible(true);
+      var working = ((java.util.Map<?, ?>) sessions.get(wizard)).get(admin.getUniqueId());
+      if (working == null) return "";
+      var draft = working.getClass().getDeclaredField("draft");
+      draft.setAccessible(true);
+      return ((NpcDraft) draft.get(working)).npc().id();
+    } catch (ReflectiveOperationException e) {
+      throw new AssertionError(e);
+    }
+  }
+
+  @Test
   void cloneWithoutAnIdCreatesANewDraftWithoutChangingTheSource() throws Exception {
     select(first);
     server.dispatchCommand(admin, "npc clone");
