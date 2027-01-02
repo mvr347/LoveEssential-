@@ -205,6 +205,49 @@ events:
     # LoveClaims: domain, demos, ceres, vita; нет LoveClaims - строка пропускается), xp. chance - для одиночки, per-participant - прибавка за
     # каждого следующего участника; тихие события платят в quiet-multiplier раз чаще. Цифры - первое предположение, правьте по ощущениям.
     meteor-extra:
+      # 2027-01-02 (владелец): ресурсы закрытых Незера и Энда.
+      - kind: item
+        id: NETHER_WART
+        min: 2
+        max: 6
+        chance: 0.35
+        per-participant: 0.03
+      - kind: item
+        id: QUARTZ
+        min: 4
+        max: 12
+        chance: 0.4
+        per-participant: 0.03
+      - kind: item
+        id: BLAZE_POWDER
+        min: 1
+        max: 4
+        chance: 0.3
+        per-participant: 0.03
+      - kind: item
+        id: MAGMA_CREAM
+        min: 1
+        max: 3
+        chance: 0.2
+        per-participant: 0.02
+      - kind: item
+        id: SOUL_SAND
+        min: 2
+        max: 6
+        chance: 0.2
+        per-participant: 0.02
+      - kind: item
+        id: BLAZE_ROD
+        min: 1
+        max: 3
+        chance: 0.2
+        per-participant: 0.02
+      - kind: item
+        id: CHORUS_FRUIT
+        min: 2
+        max: 5
+        chance: 0.15
+        per-participant: 0.02
       - {kind: gem, id: domain, chance: 0.10, per-participant: 0.02}
       - {kind: gem, id: demos, chance: 0.10, per-participant: 0.02}
       - {kind: gem, id: ceres, chance: 0.10, per-participant: 0.02}
@@ -213,6 +256,49 @@ events:
       - {kind: item, id: NETHERITE_SWORD, chance: 0.04, per-participant: 0.01, enchants: {sharpness: 4, unbreaking: 3, mending: 1}}
       - {kind: item, id: NETHERITE_PICKAXE, chance: 0.04, per-participant: 0.01, enchants: {efficiency: 5, unbreaking: 3, mending: 1}}
     rift-extra:
+      # 2027-01-02 (владелец): ресурсы закрытых Незера и Энда.
+      - kind: item
+        id: GLOWSTONE_DUST
+        min: 3
+        max: 8
+        chance: 0.35
+        per-participant: 0.03
+      - kind: item
+        id: GHAST_TEAR
+        min: 1
+        max: 2
+        chance: 0.15
+        per-participant: 0.02
+      - kind: item
+        id: CRIMSON_FUNGUS
+        min: 2
+        max: 5
+        chance: 0.3
+        per-participant: 0.03
+      - kind: item
+        id: QUARTZ
+        min: 4
+        max: 10
+        chance: 0.3
+        per-participant: 0.03
+      - kind: item
+        id: WITHER_ROSE
+        min: 1
+        max: 1
+        chance: 0.08
+        per-participant: 0.01
+      - kind: item
+        id: DRAGON_BREATH
+        min: 1
+        max: 2
+        chance: 0.1
+        per-participant: 0.01
+      - kind: item
+        id: ECHO_SHARD
+        min: 1
+        max: 2
+        chance: 0.08
+        per-participant: 0.01
       - {kind: gem, id: domain, chance: 0.08, per-participant: 0.02}
       - {kind: gem, id: demos, chance: 0.08, per-participant: 0.02}
       - {kind: gem, id: ceres, chance: 0.08, per-participant: 0.02}
@@ -224,6 +310,31 @@ events:
     # 2026-12-14 (владелец): награды mega-событий «жирнее, но сложнее». Платятся за убитого Иссушителя (метеорит) и запечатанную мега-трещину
     # (кроме обычных таблиц выше). Состав и шансы - мои предположения, правятся здесь без перезапуска кода; гемы только базовые (domain/demos/ceres/vita).
     mega-meteor-extra:
+      # 2027-01-02 (владелец): ресурсы закрытых Незера и Энда.
+      - kind: item
+        id: BLAZE_ROD
+        min: 4
+        max: 10
+        chance: 0.8
+        per-participant: 0.03
+      - kind: item
+        id: NETHER_WART
+        min: 8
+        max: 16
+        chance: 0.8
+        per-participant: 0.03
+      - kind: item
+        id: SHULKER_SHELL
+        min: 1
+        max: 2
+        chance: 0.4
+        per-participant: 0.05
+      - kind: item
+        id: NETHERITE_UPGRADE_SMITHING_TEMPLATE
+        min: 1
+        max: 1
+        chance: 0.2
+        per-participant: 0.03
       - {kind: gem, id: domain, min: 1, max: 2, chance: 0.35, per-participant: 0.05}
       - {kind: gem, id: demos, min: 1, max: 2, chance: 0.35, per-participant: 0.05}
       - {kind: gem, id: ceres, min: 1, max: 2, chance: 0.35, per-participant: 0.05}
@@ -233,6 +344,37 @@ events:
       - {kind: item, id: NETHERITE_HELMET, chance: 0.12, per-participant: 0.03, enchants: {protection: 4, respiration: 3, unbreaking: 3, mending: 1}}
       - {kind: item, id: ENCHANTED_GOLDEN_APPLE, min: 1, max: 2, chance: 0.6}
     mega-rift-extra:
+      # 2027-01-02 (владелец): ресурсы закрытых Незера и Энда.
+      - kind: item
+        id: DRAGON_BREATH
+        min: 2
+        max: 5
+        chance: 0.6
+        per-participant: 0.05
+      - kind: item
+        id: CHORUS_FRUIT
+        min: 6
+        max: 16
+        chance: 0.8
+        per-participant: 0.03
+      - kind: item
+        id: GHAST_TEAR
+        min: 2
+        max: 4
+        chance: 0.5
+        per-participant: 0.05
+      - kind: item
+        id: WITHER_ROSE
+        min: 1
+        max: 3
+        chance: 0.4
+        per-participant: 0.05
+      - kind: item
+        id: NETHERITE_UPGRADE_SMITHING_TEMPLATE
+        min: 1
+        max: 1
+        chance: 0.2
+        per-participant: 0.03
       - {kind: gem, id: domain, min: 1, max: 2, chance: 0.3, per-participant: 0.05}
       - {kind: gem, id: demos, min: 1, max: 2, chance: 0.3, per-participant: 0.05}
       - {kind: gem, id: ceres, min: 1, max: 2, chance: 0.3, per-participant: 0.05}
