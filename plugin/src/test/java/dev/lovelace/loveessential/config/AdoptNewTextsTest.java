@@ -67,4 +67,17 @@ class AdoptNewTextsTest {
     ModuleConfigs.addNewCatalogEntries(installed, new YamlConfiguration(), yaml("catalog:\n  other: {name: d}\n"));
     assertEquals(false, installed.contains("catalog.other"));
   }
+
+  @Test
+  void theAchievementsThatNeverArrivedAreRestoredOnce() throws Exception {
+    var shipped = yaml("catalog:\n  meteor_1: {name: m}\n  old: {name: o}\n");
+    var installed = yaml("catalog:\n  mine: {name: x}\n");
+    ModuleConfigs.restoreMissedAchievements(installed, shipped);
+    assertEquals("m", installed.getString("catalog.meteor_1.name"));
+    assertEquals(false, installed.contains("catalog.old"));
+
+    installed.set("catalog.meteor_1", null);
+    ModuleConfigs.restoreMissedAchievements(installed, shipped);
+    assertEquals(false, installed.contains("catalog.meteor_1"), "a later deletion stays deleted");
+  }
 }

@@ -24,9 +24,13 @@ public final class EventLoot {
     XP
   }
 
-  /** One line of a table. {@code chance} is for a lone player; every further participant adds {@code perParticipant}. */
+  /**
+   * One line of a table. {@code chance} is for a lone player; every further participant adds {@code perParticipant}.
+   * {@code weight} is used only by {@link #pick}: how often this line wins against the others of its pool.
+   */
   public record Entry(
-      Kind kind, String id, int min, int max, double chance, double perParticipant, Map<String, Integer> enchants) {}
+      Kind kind, String id, int min, int max, double chance, double perParticipant, double weight,
+      Map<String, Integer> enchants) {}
 
   /** What a roll produced. */
   public record Drop(Entry entry, int amount) {}
@@ -49,11 +53,12 @@ public final class EventLoot {
         int max = Math.max(min, number(row.get("max"), min).intValue());
         double chance = Math.clamp(number(row.get("chance"), 1).doubleValue(), 0, 1);
         double per = Math.clamp(number(row.get("per-participant"), 0).doubleValue(), 0, 1);
+        double weight = Math.max(0, number(row.get("weight"), 1).doubleValue());
         var enchants = new LinkedHashMap<String, Integer>();
         if (row.get("enchants") instanceof Map<?, ?> map)
           for (var e : map.entrySet())
             enchants.put(String.valueOf(e.getKey()).toLowerCase(Locale.ROOT), Math.clamp(number(e.getValue(), 1).intValue(), 1, 10));
-        out.add(new Entry(kind, id, min, max, chance, per, Map.copyOf(enchants)));
+        out.add(new Entry(kind, id, min, max, chance, per, weight, Map.copyOf(enchants)));
       } catch (RuntimeException e) {
         warn.accept("loot entry " + index + " skipped: " + e.getMessage());
       }
@@ -80,5 +85,18 @@ public final class EventLoot {
       out.add(new Drop(entry, amount));
     }
     return out;
+  }
+
+  /** One line of a weighted pool, as in a vanilla chest; {@code null} when the pool is empty or weighs nothing. */
+  public static Drop pick(List<Entry> pool, RandomGenerator random) {
+    double total = 0;
+    for (Entry entry : pool) total += entry.weight();
+    if (total <= 0) return null;
+    double left = random.nextDouble() * total;
+    for (Entry entry : pool) {
+      left -= entry.weight();
+      if (left < 0) return new Drop(entry, entry.min() + random.nextInt(entry.max() - entry.min() + 1));
+    }
+    return null;
   }
 }

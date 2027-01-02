@@ -191,13 +191,52 @@ events:
     quiet-multiplier: 1.6
     meteor-rolls-loud: 1
     meteor-rolls-quiet: 2
-    # Шанс обломка с блока дна открытой трещины; в последней трети жизни трещины умножается на (1 + rift-late-bonus).
-    rift-floor-chance: 0.06
+    # В последней трети жизни трещины находки на дне чаще в (1 + rift-late-bonus) раз.
     rift-late-bonus: 1.0
     # Гарантированная награда за запечатывание: обломки и опыт каждому участнику рядом, но не больше seal-max-players человек.
     seal-scrap-min: 1
     seal-scrap-max: 2
     seal-xp: 40
+    # 2027-01-02 (владелец): «чтобы тоже можно было что-то найти, как в сундуках майна». Копая остывший метеорит или дно открытой
+    # трещины, игрок с шансом find-chance получает ОДНУ строку из списка. weight - вес, как в сундуках: мусор выпадает часто,
+    # полезное реже, алмаз и обломок незерита (вес 3 из ~390, меньше 1% находок) - почти никогда. Тихие события находят чаще
+    # (quiet-multiplier). seal-scrap-chance - шанс обломков за обычную трещину (раньше давались всегда); mega платит всегда.
+    find-chance: 0.3
+    seal-scrap-chance: 0.25
+    meteor-find:
+      - {kind: item, id: GRAVEL, min: 2, max: 6, weight: 60}
+      - {kind: item, id: FLINT, min: 1, max: 4, weight: 50}
+      - {kind: item, id: CHARCOAL, min: 1, max: 4, weight: 40}
+      - {kind: item, id: COAL, min: 2, max: 6, weight: 40}
+      - {kind: item, id: IRON_NUGGET, min: 3, max: 9, weight: 30}
+      - {kind: item, id: GOLD_NUGGET, min: 2, max: 6, weight: 30}
+      - {kind: item, id: FIRE_CHARGE, min: 1, max: 2, weight: 20}
+      - {kind: item, id: RAW_IRON, min: 1, max: 3, weight: 20}
+      - {kind: item, id: RAW_GOLD, min: 1, max: 2, weight: 14}
+      - {kind: item, id: REDSTONE, min: 2, max: 6, weight: 14}
+      - {kind: item, id: LAPIS_LAZULI, min: 2, max: 5, weight: 12}
+      - {kind: item, id: QUARTZ, min: 2, max: 5, weight: 12}
+      - {kind: item, id: EMERALD, min: 1, max: 2, weight: 6}
+      - {kind: item, id: GOLDEN_APPLE, min: 1, max: 1, weight: 3}
+      - {kind: item, id: DIAMOND, min: 1, max: 1, weight: 4}
+      - {kind: item, id: NETHERITE_SCRAP, min: 1, max: 1, weight: 3}
+    rift-find:
+      - {kind: item, id: GRAVEL, min: 2, max: 6, weight: 60}
+      - {kind: item, id: FLINT, min: 1, max: 4, weight: 50}
+      - {kind: item, id: CHARCOAL, min: 1, max: 4, weight: 40}
+      - {kind: item, id: COAL, min: 2, max: 6, weight: 40}
+      - {kind: item, id: IRON_NUGGET, min: 3, max: 9, weight: 30}
+      - {kind: item, id: BONE, min: 1, max: 3, weight: 30}
+      - {kind: item, id: ROTTEN_FLESH, min: 1, max: 3, weight: 30}
+      - {kind: item, id: RAW_COPPER, min: 2, max: 5, weight: 20}
+      - {kind: item, id: RAW_IRON, min: 1, max: 3, weight: 20}
+      - {kind: item, id: GLOWSTONE_DUST, min: 1, max: 4, weight: 14}
+      - {kind: item, id: AMETHYST_SHARD, min: 1, max: 3, weight: 12}
+      - {kind: item, id: REDSTONE, min: 2, max: 6, weight: 12}
+      - {kind: item, id: EMERALD, min: 1, max: 2, weight: 6}
+      - {kind: item, id: ECHO_SHARD, min: 1, max: 1, weight: 2}
+      - {kind: item, id: DIAMOND, min: 1, max: 1, weight: 4}
+      - {kind: item, id: NETHERITE_SCRAP, min: 1, max: 1, weight: 3}
     seal-radius: 24
     seal-max-players: 4
     # 2026-12-14 (владелец): «больше наград». Таблицы дополнительных наград: каждая строка бросается отдельно. Метеорит платит у остывшего ядра
