@@ -74,4 +74,41 @@ class EventLootTest {
       assertTrue(table.stream().anyMatch(e -> e.kind() == Kind.GEM), path + " pays gems");
     }
   }
+
+  @Test
+  void aWeightedPoolGivesOneLineAndRareOnesSeldom() {
+    var pool =
+        EventLoot.parse(
+            List.of(
+                Map.of("kind", "item", "id", "GRAVEL", "weight", 99),
+                Map.of("kind", "item", "id", "NETHERITE_SCRAP", "weight", 1),
+                Map.of("kind", "item", "id", "DIRT", "weight", 0)),
+            x -> {});
+    var random = new Random(5);
+    int scrap = 0;
+    for (int i = 0; i < 2000; i++) {
+      var id = EventLoot.pick(pool, random).entry().id();
+      assertNotEquals("DIRT", id);
+      if (id.equals("NETHERITE_SCRAP")) scrap++;
+    }
+    assertTrue(scrap > 0 && scrap < 60, "about one in a hundred, got " + scrap);
+    assertNull(EventLoot.pick(List.of(), random));
+  }
+
+  @Test
+  void theShippedFindPoolsMakeNetheriteTheRarestLine() throws Exception {
+    var yaml = new org.bukkit.configuration.file.YamlConfiguration();
+    try (var in = getClass().getResourceAsStream("/modules/calamities/calamities.yml")) {
+      yaml.loadFromString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+    }
+    for (String name : new String[] {"meteor-find", "rift-find"}) {
+      var path =
+          yaml.getKeys(true).stream().filter(k -> k.endsWith("loot." + name)).findFirst().orElseThrow();
+      var pool = EventLoot.parse(yaml.getMapList(path), w -> fail(w));
+      double total = pool.stream().mapToDouble(EventLoot.Entry::weight).sum();
+      var scrap = pool.stream().filter(e -> e.id().equals("NETHERITE_SCRAP")).findFirst().orElseThrow();
+      assertTrue(scrap.weight() / total < 0.02, name);
+    }
+  }
 }
+

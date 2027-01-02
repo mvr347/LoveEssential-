@@ -2458,35 +2458,45 @@ public final class WorldEvents implements Listener, AutoCloseable {
       if (p == null || !p.getWorld().equals(r.world)) continue;
       if (p.getLocation().distanceSquared(r.center()) > Math.pow(e.d("loot.seal-radius", 24), 2)) continue;
       if (given++ >= max) break;
-      int scrap = e.i("loot.seal-scrap-min", 1) + random.nextInt(Math.max(1, e.i("loot.seal-scrap-max", 2) - e.i("loot.seal-scrap-min", 1) + 1));
-      if (r.mega) scrap *= 3;
-      var drop = p.getInventory().addItem(new ItemStack(Material.NETHERITE_SCRAP, scrap));
-      drop.values().forEach(left -> p.getWorld().dropItemNaturally(p.getLocation(), left));
       p.giveExp(e.i("loot.seal-xp", 40));
-      lang.send(p, "calamity.rift-reward", Map.of("n", Integer.toString(scrap)));
+      // 2027-01-02: netherite is a lucky find for an ordinary rift; the mega one still always pays.
+      if (r.mega || CalamityRules.roll(e.d("loot.seal-scrap-chance", 0.25), random)) {
+        int scrap = e.i("loot.seal-scrap-min", 1) + random.nextInt(Math.max(1, e.i("loot.seal-scrap-max", 2) - e.i("loot.seal-scrap-min", 1) + 1));
+        if (r.mega) scrap *= 3;
+        var drop = p.getInventory().addItem(new ItemStack(Material.NETHERITE_SCRAP, scrap));
+        drop.values().forEach(left -> p.getWorld().dropItemNaturally(p.getLocation(), left));
+        lang.send(p, "calamity.rift-reward", Map.of("n", Integer.toString(scrap)));
+      }
       giveExtra("loot.rift-extra", r, p, null);
       if (r.mega) giveExtra("loot.mega-rift-extra", r, p, null);
     }
   }
 
-  /** A floor block of an open rift may hold scrap; late in the rift's life the chance is higher. */
+  /** A floor block of an open rift may hold something; late in the rift's life finds are more frequent. */
   private void lootRiftFloor(Rift r, Player p, Block b) {
     if (r.stage != RiftStage.OPEN && r.stage != RiftStage.CLOSING) return;
-    var e = cfg();
-    if (!r.paid.add(b.getX() + ":" + b.getY() + ":" + b.getZ())) return;
     r.participants.add(p.getUniqueId());
+    find(r, "loot.rift-find", p, b,
+        EventRules.riftLateLoot(r.age - r.warnMs, r.lifetimeMs, cfg().d("loot.rift-late-bonus", 1.0)));
+  }
+
+  /**
+   * 2027-01-02: digging an event block is searching a vanilla chest: sometimes nothing, mostly junk, rarely something good.
+   * One line of the weighted pool is taken; every block answers once, so putting it back gives nothing.
+   */
+  private void find(Ev ev, String path, Player p, Block b, double bonus) {
+    if (!ev.paid.add(b.getX() + ":" + b.getY() + ":" + b.getZ())) return;
     double chance =
-        EventRules.scrapChance(
-            e.d("loot.rift-floor-chance", 0.06),
-            0,
-            1,
-            1,
-            EventRules.flavourLoot(r.flavour, e.d("loot.quiet-multiplier", 1.6))
-                * EventRules.riftLateLoot(r.age - r.warnMs, r.lifetimeMs, e.d("loot.rift-late-bonus", 1.0)));
-    if (CalamityRules.roll(chance, random)) {
-      r.world.dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.NETHERITE_SCRAP, 1));
-      lang.send(p, "calamity.rift-floor-loot");
-    }
+        Math.clamp(
+            cfg().d("loot.find-chance", 0.3)
+                * EventRules.flavourLoot(ev.flavour, cfg().d("loot.quiet-multiplier", 1.6)) * bonus,
+            0, 1);
+    if (!CalamityRules.roll(chance, random)) return;
+    var pool = EventLoot.parse(cfg().maps(path), msg -> plugin.getLogger().warning("calamity events: " + path + ": " + msg));
+    var drop = EventLoot.pick(pool, random);
+    if (drop == null) return;
+    var name = give(drop, ev, p, b.getLocation().add(0.5, 0.5, 0.5));
+    if (name != null) lang.send(p, "calamity.loot-extra", Map.of("items", name));
   }
 
   // ---------------------------------------------------------------- extra rewards (tables in calamities.yml)
@@ -2501,32 +2511,39 @@ public final class WorldEvents implements Listener, AutoCloseable {
     double multiplier = EventRules.flavourLoot(ev.flavour, cfg().d("loot.quiet-multiplier", 1.6));
     var names = new ArrayList<String>();
     for (var drop : EventLoot.roll(table, Math.max(1, ev.participants.size()), multiplier, random)) {
-      var entry = drop.entry();
-      switch (entry.kind()) {
-        case XP -> {
-          if (to != null) to.giveExp(drop.amount());
-          names.add(drop.amount() + " XP");
-        }
-        case GEM -> {
-          var gem = LoveClaimsGems.basicGem(entry.id(), drop.amount());
-          if (gem == null) continue;
-          deliver(gem, to, at, ev);
-          names.add(drop.amount() + "x " + gem.getType().name().toLowerCase(Locale.ROOT).replace('_', ' '));
-        }
-        case ITEM -> {
-          var material = Material.matchMaterial(entry.id());
-          if (material == null || !material.isItem()) continue;
-          var stack = new ItemStack(material, Math.min(drop.amount(), material.getMaxStackSize()));
-          for (var enchant : entry.enchants().entrySet()) {
-            var type = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(enchant.getKey()));
-            if (type != null) stack.addUnsafeEnchantment(type, enchant.getValue());
-          }
-          deliver(stack, to, at, ev);
-          names.add(stack.getAmount() + "x " + material.name().toLowerCase(Locale.ROOT).replace('_', ' '));
-        }
-      }
+      var name = give(drop, ev, to, at);
+      if (name != null) names.add(name);
     }
     if (to != null && !names.isEmpty()) lang.send(to, "calamity.loot-extra", Map.of("items", String.join(", ", names)));
+  }
+
+  /** Hands out one rolled line and names it for the chat; {@code null} when it could not be built. */
+  private String give(EventLoot.Drop drop, Ev ev, Player to, Location at) {
+    var entry = drop.entry();
+    switch (entry.kind()) {
+      case XP -> {
+        if (to != null) to.giveExp(drop.amount());
+        return drop.amount() + " XP";
+      }
+      case GEM -> {
+        var gem = LoveClaimsGems.basicGem(entry.id(), drop.amount());
+        if (gem == null) return null;
+        deliver(gem, to, at, ev);
+        return drop.amount() + "x " + gem.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+      }
+      case ITEM -> {
+        var material = Material.matchMaterial(entry.id());
+        if (material == null || !material.isItem()) return null;
+        var stack = new ItemStack(material, Math.min(drop.amount(), material.getMaxStackSize()));
+        for (var enchant : entry.enchants().entrySet()) {
+          var type = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(enchant.getKey()));
+          if (type != null) stack.addUnsafeEnchantment(type, enchant.getValue());
+        }
+        deliver(stack, to, at, ev);
+        return stack.getAmount() + "x " + material.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+      }
+    }
+    return null;
   }
 
   private void deliver(ItemStack stack, Player to, Location at, Ev ev) {
@@ -2717,6 +2734,11 @@ public final class WorldEvents implements Listener, AutoCloseable {
     return Math.abs(b.getX() - m.coreX) + Math.abs(b.getY() - m.coreY) + Math.abs(b.getZ() - m.coreZ) <= 1;
   }
 
+  private static boolean isBody(Meteor m, Block b) {
+    for (int[] c : m.body) if (c[0] == b.getX() && c[1] == b.getY() && c[2] == b.getZ()) return true;
+    return false;
+  }
+
   /** The core: the middle block of the ball and its six neighbours. */
   private static List<int[]> coreCells(Meteor m) {
     var out = new ArrayList<int[]>(7);
@@ -2798,6 +2820,8 @@ public final class WorldEvents implements Listener, AutoCloseable {
     if (event.isCancelled()) return;
     event.setDropItems(false); // Event blocks never drop their own material.
     if (ev instanceof Rift r && isFloor(r, b)) lootRiftFloor(r, p, b);
+    // A cooled meteorite can be searched too; hot rock gives nothing, cooling it is still the job.
+    if (ev instanceof Meteor m && m.cooledAge >= 0 && isBody(m, b)) find(m, "loot.meteor-find", p, b, 1);
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

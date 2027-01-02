@@ -182,6 +182,7 @@ public final class ModuleConfigs {
         adoptNewTexts(module, previousModule, moduleDefaults, "messages.");
         adoptNewTexts(module, previousModule, moduleDefaults, "texts.");
         addNewCatalogEntries(module, previousModule, moduleDefaults);
+        if (id.equals("achievements")) restoreMissedAchievements(module, moduleDefaults);
         renameOldAlias(module, moduleDefaults, "messages.");
         renameOldAlias(module, moduleDefaults, "texts.");
         if (id.equals("scoreboard")) {
@@ -667,10 +668,36 @@ public final class ModuleConfigs {
     for (String id : entries.getKeys(false)) {
       var entry = entries.getConfigurationSection(id);
       if (entry == null || known.contains(id) || target.contains(id)) continue;
-      var added = target.createSection(id);
-      for (String key : entry.getKeys(true))
-        if (!entry.isConfigurationSection(key)) added.set(key, entry.get(key));
+      copyEntry(entry, target.createSection(id));
     }
+  }
+
+  /** Added on 2026-12-14, before new entries were carried over to a live file at all. */
+  static final List<String> MISSED_ACHIEVEMENTS =
+      List.of(
+          "carriage_1", "carriage_25", "meteor_1", "meteor_10", "rift_1", "rift_10",
+          "secret_carriage_all_routes", "secret_carriage_dither", "secret_chatterbox",
+          "secret_midnight_hunt", "secret_old_friend");
+
+  /**
+   * 2027-01-02: {@link #addNewCatalogEntries} treats anything the previous version shipped as deleted by the
+   * administrator, but these eleven had never reached the live file. Restored once; a later deletion stays.
+   */
+  static void restoreMissedAchievements(ConfigurationSection installed, ConfigurationSection shipped) {
+    if (installed.getInt("catalog-restore-version", 0) >= 1) return;
+    var entries = shipped.getConfigurationSection("catalog");
+    var target = installed.getConfigurationSection("catalog");
+    if (entries == null || target == null) return;
+    for (String id : MISSED_ACHIEVEMENTS) {
+      var entry = entries.getConfigurationSection(id);
+      if (entry != null && !target.contains(id)) copyEntry(entry, target.createSection(id));
+    }
+    installed.set("catalog-restore-version", 1);
+  }
+
+  private static void copyEntry(ConfigurationSection from, ConfigurationSection to) {
+    for (String key : from.getKeys(true))
+      if (!from.isConfigurationSection(key)) to.set(key, from.get(key));
   }
 
   /**
