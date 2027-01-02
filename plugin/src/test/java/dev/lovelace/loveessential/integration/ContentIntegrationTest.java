@@ -218,6 +218,20 @@ class ContentIntegrationTest {
   }
 
   @Test
+  void craftGuideKeepsItsBackButtonWhenAHubMenuOpensIt() throws Exception {
+    var p = server.addPlayer("Crafter");
+    command(p, "craftguide menu");
+    var back = p.getOpenInventory().getTopInventory().getItem(52);
+    assertNotNull(back, "Back is there when the command names the hub");
+    var name = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        .serialize(back.getItemMeta().displayName());
+    assertTrue(name.contains("Назад"), name);
+    p.closeInventory();
+    command(p, "craftguide");
+    assertNull(p.getOpenInventory().getTopInventory().getItem(52), "typed as a command it is a root menu");
+  }
+
+  @Test
   void editorRejectsVisitorsAndNativeRecipeRequiresAllFields() throws Exception {
     var p = server.addPlayer("Visitor");
     command(p, "recipes create denied");
