@@ -17,6 +17,12 @@ class NpcPoseTest {
   }
 
   @Test
+  void onlyStandingAndAutoAdaptToTheBlock() {
+    for (String pose : new String[] {null, "", "STANDING", "stand", "AUTO"}) org.junit.jupiter.api.Assertions.assertTrue(NpcPose.adapts(pose));
+    for (String pose : new String[] {"SITTING", "sit", "SLEEPING", "SNEAKING"}) org.junit.jupiter.api.Assertions.assertFalse(NpcPose.adapts(pose));
+  }
+
+  @Test
   void otherBlocksStand() {
     assertEquals(NpcPose.Kind.STAND, NpcPose.forBlock("RED_BED"));
     assertEquals(NpcPose.Kind.STAND, NpcPose.forBlock("HAY_BLOCK"));

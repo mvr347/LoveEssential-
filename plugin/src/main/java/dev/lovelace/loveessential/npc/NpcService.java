@@ -185,9 +185,17 @@ public final class NpcService implements Listener, AutoCloseable {
     final boolean preview;
     final NpcDefinition previewDefinition;
     int point, direction = 1, wait, stuck, failures;
-    /** Index of the trajectory being walked (0 = the main route) and whether a point's pose is held right now. */
+    /** Index of the trajectory being walked (0 = the main route). */
     int traj;
-    boolean posed;
+    /**
+     * Where the feet were when the NPC took a temporary seat (a point's pose or a cushion it stopped on), null otherwise. Such a
+     * seat is left as soon as the NPC has somewhere to go.
+     */
+    Location seatedAt;
+    /** {@link #travelling}: it is on its way somewhere; {@link #holdStanding}: the point it waits at says "stand". */
+    boolean travelling, holdStanding;
+    /** Ticks spent standing still since the last walk. */
+    int still;
     long pauseUntil;
     boolean planning, finished;
     List<PathSearch.Cell> path = List.of();
@@ -633,7 +641,8 @@ public final class NpcService implements Listener, AutoCloseable {
           case "SITTING" -> NpcPose.Kind.SIT;
           // Lying needs no gravity too, or the body slides off the spot it was put on.
           case "SLEEPING" -> NpcPose.Kind.LIE;
-          case NpcPose.AUTO -> autoKind(e);
+          // AUTO and plain standing adapt once the NPC has stood still for a moment, see settle(): a seat taken here would never
+          // be left, and the NPC would stop walking and changing places.
           default -> NpcPose.Kind.STAND;
         };
     if (kind == NpcPose.Kind.STAND) return;
@@ -852,6 +861,7 @@ public final class NpcService implements Listener, AutoCloseable {
           continue;
         }
         if (l.pauseUntil <= tick) move(l, l.previewDefinition);
+        settle(l, l.previewDefinition);
         look(l, l.previewDefinition);
         continue;
       }
@@ -884,7 +894,9 @@ public final class NpcService implements Listener, AutoCloseable {
           continue;
         }
       }
-      if (l.pauseUntil <= tick && !placed.containsKey(l.entity.getUniqueId())) move(l, n);
+      // A temporary seat does not stop the route or the change of places; only the NPC's own fixed pose does.
+      if (l.pauseUntil <= tick && (l.seatedAt != null || !placed.containsKey(l.entity.getUniqueId()))) move(l, n);
+      settle(l, n);
       look(l, n);
     }
   }
@@ -1036,31 +1048,61 @@ public final class NpcService implements Listener, AutoCloseable {
     }
   }
 
+  /** Two seconds without walking: long enough that a cushion merely walked over is ignored. */
+  private static final int SETTLE_TICKS = 40;
+
+  /** An NPC that stopped on a cushion or a straw bed sits or lies on it until it has somewhere to go again. */
+  private void settle(Live l, NpcDefinition n) {
+    if (l.travelling
+        || l.holdStanding
+        || placed.containsKey(l.entity.getUniqueId())
+        || !NpcPose.adapts(n.option("pose", "STANDING"))) {
+      l.still = 0;
+      return;
+    }
+    if (++l.still % SETTLE_TICKS != 0) return;
+    var kind = autoKind(l.entity);
+    if (kind != NpcPose.Kind.STAND) takeSeat(l, kind);
+  }
+
+  private void takeSeat(Live l, NpcPose.Kind kind) {
+    l.seatedAt = l.entity.getLocation();
+    seatAs(l.entity, kind);
+  }
+
   /**
    * 2026-12-14: a trajectory point may carry a pose (sit on a cushion, lie on a bed). It is held for the wait at that point and
    * dropped by {@link #standUp} before the NPC walks on. An NPC whose own pose is already fixed (sitting NPCs) is left alone.
    */
   private void applyPose(Live l, String pose) {
-    if (pose == null || pose.isBlank() || placed.containsKey(l.entity.getUniqueId())) return;
+    l.holdStanding = false;
+    if (pose == null || pose.isBlank()) return;
     var kind =
-        switch (pose.toUpperCase(Locale.ROOT)) {
-          case "SIT", "SITTING" -> NpcPose.Kind.SIT;
-          case "LIE", "SLEEPING" -> NpcPose.Kind.LIE;
-          case "AUTO" -> autoKind(l.entity);
+        switch (NpcPoses.canonical(pose)) {
+          case "SITTING" -> NpcPose.Kind.SIT;
+          case "SLEEPING" -> NpcPose.Kind.LIE;
+          case NpcPose.AUTO -> autoKind(l.entity);
           default -> NpcPose.Kind.STAND;
         };
-    if (kind == NpcPose.Kind.STAND) return;
-    seatAs(l.entity, kind);
-    l.posed = true;
+    if (kind == NpcPose.Kind.STAND) {
+      l.holdStanding = NpcPoses.canonical(pose).equals("STANDING");
+      if (l.holdStanding && l.seatedAt != null) standUp(l);
+      return;
+    }
+    if (!placed.containsKey(l.entity.getUniqueId())) takeSeat(l, kind);
   }
 
   private void standUp(Live l) {
-    l.posed = false;
+    Location feet = l.seatedAt;
+    l.seatedAt = null;
+    l.still = 0;
     var held = placed.remove(l.entity.getUniqueId());
     if (held == null) return;
     if (held.seat() != null) held.seat().remove();
     l.entity.setGravity(true);
     NpcPoses.apply(l.entity, Pose.STANDING, false);
+    // Dismounting drops the rider next to the seat: put it back where it stood, the path starts from there.
+    if (feet != null) l.entity.teleport(feet);
   }
 
   /** Moves on to the next trajectory when the route has several; false (nothing changed) with a single one. */
@@ -1090,6 +1132,9 @@ public final class NpcService implements Listener, AutoCloseable {
   }
 
   private void moveTo(Live l, NpcDefinition n, Location to) {
+    if (l.seatedAt != null) standUp(l);
+    l.still = 0;
+    l.holdStanding = false;
     l.entity.teleport(to);
     l.last = to;
     l.path = List.of();
@@ -1100,6 +1145,8 @@ public final class NpcService implements Listener, AutoCloseable {
   }
 
   private void move(Live l, NpcDefinition n) {
+    // Stays false on every early return below (arrived, waiting, nothing to walk to); set when a path is followed.
+    l.travelling = false;
     relocate(l, n);
     NpcRoutine.State state = n.flag("routine-enabled", false) ? routine(n) : null;
     if (state != l.routine) {
@@ -1114,8 +1161,9 @@ public final class NpcService implements Listener, AutoCloseable {
       l.wait--;
       return;
     }
-    if (l.posed) standUp(l);
     if (l.finished) return;
+    // A seated body is a little off the spot it stood on, distances are measured from the spot.
+    Location here = l.seatedAt != null ? l.seatedAt : l.entity.getLocation();
     var route = n.route();
     if (l.traj >= route.trajectories()) {
       l.traj = 0; // the route was edited and the trajectory is gone
@@ -1130,7 +1178,7 @@ public final class NpcService implements Listener, AutoCloseable {
     Route.Point point = null;
     if (movement.equals("home")) {
       destination = home(n);
-      if (destination.distanceSquared(l.entity.getLocation()) <= .64) {
+      if (destination.distanceSquared(here) <= .64) {
         l.entity.setRotation(destination.getYaw(), destination.getPitch());
         return;
       }
@@ -1147,7 +1195,7 @@ public final class NpcService implements Listener, AutoCloseable {
           || !p.canSee(l.entity)
           || l.viewer != null && !l.viewer.equals(p.getUniqueId())) return;
       destination = p.getLocation();
-      if (destination.distanceSquared(l.entity.getLocation())
+      if (destination.distanceSquared(here)
           <= Math.pow(n.number("follow-distance", 3), 2)) return;
     } else {
       if (points.isEmpty() || movement.equals("stationary")) return;
@@ -1160,9 +1208,15 @@ public final class NpcService implements Listener, AutoCloseable {
       if (!destination.getWorld().equals(l.entity.getWorld())) return;
       Player actor = target(l, n.number("activation-range", 48));
       if (actor == null || conditions.test(actor, point.condition()) != Verdict.ALLOW) return;
-      if (destination.distanceSquared(l.entity.getLocation()) <= point.radius() * point.radius()) {
+      if (destination.distanceSquared(here) <= point.radius() * point.radius()) {
         l.entity.setRotation(point.position().yaw(), point.position().pitch());
         l.wait = point.waitTicks();
+        // Arrival is allowed a little short of the point; for a long wait on a cushion or a bed, finish the last step onto it.
+        if (point.pose().isBlank()
+            && point.waitTicks() >= SETTLE_TICKS
+            && l.seatedAt == null
+            && NpcPose.adapts(n.option("pose", "STANDING"))
+            && NpcPose.forBlock(destination.getBlock().getType().name()) != NpcPose.Kind.STAND) l.entity.teleport(destination);
         if (!l.preview) actions.execute(actor, point.actions());
         l.path = List.of();
         l.pathIndex = 0;
@@ -1191,6 +1245,9 @@ public final class NpcService implements Listener, AutoCloseable {
         return;
       }
     }
+    l.travelling = true;
+    l.holdStanding = false;
+    if (l.seatedAt != null) standUp(l);
     if (l.pathIndex >= l.path.size()) {
       if (!l.planning
           && tick % 10 == 0
